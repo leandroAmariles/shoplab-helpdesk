@@ -68,19 +68,25 @@ Este documento define la topología oficial, las fronteras de datos y los protoc
 - **Contexto delimitado**: Registro de fuentes documentales, cálculo de embeddings y búsqueda por similitud. El troceado
   lo hace `ingest`.
 - **Base de datos**: propia (`retrieval`), con la extensión `pgvector`.
-  - `document`: Catálogo de documentos fuente ingeridos (políticas, manuales, FAQs).
-  - `chunk`: Fragmentos de texto con vectores (`vector(1024)`) e índice HNSW.
-  - `indexing_lock`: Arriendo que deja indexar a una sola instancia a la vez.
+  - `document`: Catálogo de documentos fuente ingeridos (políticas, manuales, FAQs) y entrada lógica `catalog:olist`.
+  - `chunk`: Fragmentos de texto con vectores (`vector(1024)`), columna `source_type` (`KNOWLEDGE` | `PRODUCT`) e índices HNSW parciales por tipo.
+  - `indexing_lock`: Arriendo que deja indexar a una sola instancia a la vez por nombre lógico (`knowledge`, `catalog`).
+  - `catalog_sync_run`: Historial de ejecuciones de sincronización del catálogo (`RUNNING`, `COMPLETED`, `FAILED`).
 - **APIs expuestas** (contrato en `shoplab-contracts`):
-  - `GET /api/knowledge/search`: Búsqueda semántica, con filtros opcionales por metadatos (`sourceType`, `topics`,
-    `documentType`, `category`, `minPrice`, `maxPrice`, `inStock`; LAB-36). Un filtro inválido responde `422 SLHD_RETR_00014`.
+  - `GET /api/knowledge/search`: Búsqueda semántica en la base de conocimiento (`KNOWLEDGE`) o en el catálogo (`PRODUCT`),
+    con filtros opcionales por metadatos (`sourceType`, `topics`, `documentType`, `category`, `minPrice`, `maxPrice`,
+    `inStock`; LAB-36). Un filtro inválido responde `422 SLHD_RETR_00014`.
+  - `GET /api/knowledge/products/search`: Búsqueda semántica de productos del catálogo en lenguaje natural (`PRODUCT`);
+    acepta los filtros `category`, `minPrice`, `maxPrice` e `inStock` (LAB-36).
+  - `POST /api/knowledge/catalog/sync`: Dispara la sincronización asíncrona del catálogo desde `catalog-service`.
+  - `GET /api/knowledge/catalog/sync/status`: Consulta el estado de la última sincronización del catálogo.
   - `POST /api/documents`: Registro y carga de documentos en el corpus.
   - `GET /api/documents`: Listado y estado de indexación.
   - `GET /actuator/health`, `GET /actuator/prometheus`.
 - **Previsto, todavía no existe**: búsqueda híbrida con BM25 y reranking (F3), servidor MCP con
   `search_knowledge_base`, y los eventos Kafka `retrieval.document.indexed` (produce) e `ingest.document.parsed`
   (consume, LAB-47).
-- **Dependencias**: `ingest` por HTTP, el gateway de modelos (`embeddings`, `bge-m3`) y su PostgreSQL.
+- **Dependencias**: `ingest` por HTTP, `catalog-service` por HTTP (`GET /api/catalog/products`), el gateway de modelos (`embeddings`, `bge-m3`) y su PostgreSQL.
 
 ---
 
