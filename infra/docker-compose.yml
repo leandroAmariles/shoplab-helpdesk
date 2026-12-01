@@ -213,6 +213,7 @@ services:
       SPRING_AI_OPENAI_BASE_URL: http://litellm:4000/v1
       SPRING_AI_OPENAI_API_KEY: ${LITELLM_KEY_RETRIEVAL:-sk-shoplab-retrieval-local}
       SHOPLAB_RETRIEVAL_INGEST_BASE_URL: http://ingest:8000
+      SHOPLAB_RETRIEVAL_CATALOG_BASE_URL: http://catalog-service:8080
       # Debe ser el modelo de los vectores guardados, o la busqueda responde vacio.
       SHOPLAB_RETRIEVAL_EMBEDDING_MODEL_NAME: ${OLLAMA_EMBED_MODEL:-bge-m3}
     ports:
