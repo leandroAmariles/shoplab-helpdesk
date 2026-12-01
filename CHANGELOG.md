@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.0](https://github.com/leandroAmariles/shoplab-helpdesk/compare/v0.32.0...v0.33.0) (2026-12-01)
+
+
+### Features
+
+* **retrieval:** [LAB-34] spec, compose config and docs for product search ([#207](https://github.com/leandroAmariles/shoplab-helpdesk/issues/207)) ([2fcf7ce](https://github.com/leandroAmariles/shoplab-helpdesk/commit/2fcf7ce4464895e0049173cf45c6a350d6f457f0))
+
 ## [0.32.0](https://github.com/leandroAmariles/shoplab-helpdesk/compare/v0.31.0...v0.32.0) (2026-11-26)
 
 
