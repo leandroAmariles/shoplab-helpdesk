@@ -41,7 +41,7 @@ Este documento define la topología oficial, las fronteras de datos y los protoc
 
 - **Estado**: extraído (LAB-59, [ADR-0034](adr/0034-extraccion-de-chat-service.md)).
 - **Repositorio**: `shoplab-chat-service`
-- **Contexto delimitado**: Orquesta el flujo de atención al cliente en tiempo real mediante streaming SSE, citas RAG contra `retrieval-service`, conversación de cortesía acotada, memoria contextual de turnos, feedback/promoción a golden, prompts versionados y trazas OTLP en Langfuse.
+- **Contexto delimitado**: Orquesta el flujo de atención al cliente en tiempo real mediante streaming SSE, citas RAG contra `retrieval-service`, conversación de cortesía acotada, clasificación de intención con filtros por metadatos (LAB-36, ver `chat-streaming.md`), memoria contextual de turnos, feedback/promoción a golden, prompts versionados y trazas OTLP en Langfuse.
 - **Base de datos**: propia (`chat`), sin `pgvector`.
   - `chat.conversation_turn`: Historial inmutable de turnos de conversación, `turn_id` público, citas entregadas y trazas OTLP.
   - `chat.feedback`: Valoraciones 👍 / 👎 de respuestas, comentarios libres y estado de promoción a dataset golden (LAB-33).
@@ -72,7 +72,8 @@ Este documento define la topología oficial, las fronteras de datos y los protoc
   - `chunk`: Fragmentos de texto con vectores (`vector(1024)`) e índice HNSW.
   - `indexing_lock`: Arriendo que deja indexar a una sola instancia a la vez.
 - **APIs expuestas** (contrato en `shoplab-contracts`):
-  - `GET /api/knowledge/search`: Búsqueda semántica.
+  - `GET /api/knowledge/search`: Búsqueda semántica, con filtros opcionales por metadatos (`sourceType`, `topics`,
+    `documentType`, `category`, `minPrice`, `maxPrice`, `inStock`; LAB-36). Un filtro inválido responde `422 SLHD_RETR_00014`.
   - `POST /api/documents`: Registro y carga de documentos en el corpus.
   - `GET /api/documents`: Listado y estado de indexación.
   - `GET /actuator/health`, `GET /actuator/prometheus`.
