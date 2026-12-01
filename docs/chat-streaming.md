@@ -90,6 +90,13 @@ Un cliente que solo acepte `application/json` recibe `406`: el endpoint produce 
 | `SHOPLAB_CHAT_SMALL_TALK_ENABLED` / `shoplab.chat.small-talk.enabled` | `true` | Responde las cortesías (saludos, agradecimientos, despedidas, «¿qué puedes hacer?») sin recuperar contexto. `false` restablece exactamente el comportamiento anterior a LAB-114 |
 | `SHOPLAB_CHAT_SMALL_TALK_TOPICS` / `shoplab.chat.small-talk.topics` | `pagos, privacidad, devoluciones, envíos y garantías` | Temas que el bot nombra al decir qué puede hacer (sustituyen a `{topics}` en el prompt `chat-small-talk`); no puede quedar en blanco |
 | `SHOPLAB_CHAT_SMALL_TALK_GREETINGS` / `…THANKS` / `…FAREWELLS` / `…ACKNOWLEDGMENTS` / `…CAPABILITIES` (`shoplab.chat.small-talk.greetings`, `thanks`, `farewells`, `acknowledgments`, `capabilities`) | listas incorporadas | Léxico cerrado de cortesías, frases separadas por comas (mayúsculas, acentos y signos no importan). Vacío conserva la lista incorporada; un valor la **reemplaza**. El arranque falla si una frase queda vacía, lleva cifras o tiene más de 10 palabras |
+| `SHOPLAB_CHAT_INTENT_ROUTING_ENABLED` / `shoplab.chat.intent-routing.enabled` | `true` | Clasifica la intención de cada pregunta (`POLICY`, `PRODUCT`, `ORDER`) y filtra la búsqueda por metadatos (LAB-36). `false` restablece exactamente el comportamiento anterior: todo se busca en la base de conocimiento sin filtros |
+| `SHOPLAB_CHAT_INTENT_ROUTING_CONFIDENCE_THRESHOLD` | `0.60` | Confianza mínima (0–1) del clasificador; por debajo, el turno cae a la búsqueda en `KNOWLEDGE` sin filtros secundarios |
+| `SHOPLAB_CHAT_INTENT_ROUTING_PRODUCT_SIMILARITY_THRESHOLD` | `0.45` | Umbral de similitud para los fragmentos de catálogo (`PRODUCT`), distinto del `0.60` de las políticas |
+| `SHOPLAB_CHAT_INTENT_ROUTING_CLASSIFIER_TIMEOUT` | `200ms` | Tiempo máximo del clasificador; si lo excede o falla, el turno cae a `KNOWLEDGE` sin error |
+| `SHOPLAB_CHAT_INTENT_ROUTING_RELAX_POLICY_FILTERS` / `…_RELAX_ORDER_FILTERS` / `…_RELAX_INFERRED_PRODUCT_CATEGORY` | `true` | Reintento único, dentro del mismo origen, sin los filtros secundarios cuando la búsqueda filtrada no deja fragmentos útiles |
+| `SHOPLAB_CHAT_INTENT_ROUTING_RELAX_EXPLICIT_PRODUCT_FILTERS` | `false` | Si `true`, también se relajan los filtros de precio y stock que el cliente pidió de forma explícita |
+| `SHOPLAB_CHAT_INTENT_ROUTING_ORDER_TOPICS` | `shipping,returns,payments,warranty` | Temas de políticas que consulta una pregunta sobre pedidos mientras no exista `order-service` (F4) |
 | `LITELLM_NUM_CTX` / `LITELLM_KEEP_ALIVE` | `8192` / `30m` | Ventana de contexto y tiempo de carga del modelo que el **gateway** pide a Ollama (antes `OLLAMA_NUM_CTX` y `OLLAMA_KEEP_ALIVE` en el backend) |
 
 ## Observabilidad
@@ -257,6 +264,38 @@ no se usa para completar la búsqueda de la pregunta siguiente («hola» no cont
   `specs/LAB-114-bounded-small-talk/`.
 - Con `no-context-mode=model`, los saludos pasan primero por la vía de charla, así que ese modo ya no hace falta para que el
   bot salude; su comportamiento para el resto de preguntas sin contexto no cambia.
+
+## Filtros por metadatos según la intención (LAB-36)
+
+Tras descartar las cortesías, el chat clasifica la intención de la pregunta con un clasificador determinista en español y
+portugués (`RuleBasedIntentClassifier`, detrás del puerto `IntentClassifierPort`, que LAB-121 sustituirá por `ml-service`) y
+busca solo donde corresponde. El contrato SSE (`sources`, `token`, `done`, `error`) y las citas `[n]` no cambian.
+
+| Intención | Qué busca | Filtros | Umbral de similitud |
+|---|---|---|---|
+| `POLICY` | Políticas y FAQ (`KNOWLEDGE`) | `topics` y `documentType` si el mensaje los nombra | `0.60` |
+| `PRODUCT` | Catálogo (`PRODUCT`) | `category`, `minPrice`, `maxPrice`, `inStock` si el mensaje los nombra | `0.45` |
+| `ORDER` | Solo políticas (`KNOWLEDGE`) de `order-topics`; nunca el catálogo ni un estado de pedido inventado | `topics` | `0.60` |
+
+- **Una sola relajación, dentro del mismo origen.** Si la búsqueda filtrada no deja fragmentos útiles se repite una vez sin los
+  filtros secundarios; nunca se pasa de `PRODUCT` a `KNOWLEDGE` ni al revés. Los filtros de precio y stock explícitos no se
+  relajan salvo que `…_RELAX_EXPLICIT_PRODUCT_FILTERS=true`.
+- **Degradación sin error.** Una duda del clasificador, un fallo o superar `classifier-timeout` terminan en la búsqueda en
+  `KNOWLEDGE` sin filtros secundarios, la de antes de LAB-36; nunca en un `500`.
+- **Cambio de tema.** Si la intención cambia respecto a la pregunta anterior no se antepone esa pregunta a la búsqueda; un
+  seguimiento corto («¿y en stock?», «¿y más baratas?») sí conserva su tema.
+- **Filtros en `retrieval-service`.** `GET /api/knowledge/search` acepta de forma opcional `sourceType` (`KNOWLEDGE` |
+  `PRODUCT`), `topics`, `documentType`, `category`, `minPrice`, `maxPrice` e `inStock`; `GET /api/knowledge/products/search`
+  acepta `category`, `minPrice`, `maxPrice` e `inStock`. Sin ellos el comportamiento es idéntico al anterior. Un valor fuera de
+  la lista blanca, un precio negativo o invertido, o un filtro que no corresponde al origen responde
+  `422 SLHD_RETR_00014` sin llamar al modelo de embeddings; una combinación válida sin coincidencias responde `200` con
+  `results: []`.
+- **Observabilidad.** `shoplab_chat_intent_classifications_total{intent,outcome,classifier}`,
+  `shoplab_chat_intent_filter_relaxations_total{intent,outcome}` y `shoplab_chat_intent_classification_duration_seconds{intent}`
+  en el chat; `retrieval_search_filtered_total{source_type,has_secondary_filters}` y
+  `retrieval_search_filter_validation_errors_total{reason}` en `retrieval-service`. Ninguna lleva texto del cliente. En Langfuse
+  la traza añade `intent`, `intent_confidence`, `intent_classifier` e `intent_fallback`, y el span `retrieval` añade
+  `filter_source_type`, `filter_applied` y `filter_relaxed`. Especificación: `specs/LAB-36-intent-metadata-filters/`.
 
 ## Feedback 👍/👎 en cada respuesta y promoción a golden (LAB-33)
 
