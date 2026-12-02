@@ -25,7 +25,7 @@ Siguiendo la estrategia de extracción temprana ([ADR-0031](docs/adr/0031-extrac
 | Carpeta | Contenido |
 | --- | --- |
 | `notebooks/` | Experimentos: [comparativo de estrategias de chunking](notebooks/README.md) |
-| `ml/` | ML y MLOps (F8): [análisis exploratorio de Olist](ml/README.md), [dataset de intenciones](ml/README.md#dataset-de-intenciones-del-cliente-lab-117) y [clasificador de intención con scikit-learn](ml/README.md#clasificador-de-intención-con-scikit-learn-lab-118) |
+| `ml/` | ML y MLOps (F8): [análisis exploratorio de Olist](ml/README.md), [dataset de intenciones](ml/README.md#dataset-de-intenciones-del-cliente-lab-117) y [clasificador de intención con scikit-learn](ml/README.md#clasificador-de-intención-con-scikit-learn-lab-118) y [experimentos y registro de modelos con MLflow](ml/README.md#experimentos-y-registro-de-modelos-lab-119) |
 | `data/` | Políticas, FAQs y scripts de carga |
 | `infra/` | docker compose, Keycloak, observabilidad |
 | `docs/` | Guías por fase y ADRs |
@@ -186,6 +186,7 @@ La dimensión del embedding fija el tamaño de la columna `vector(n)` en las his
 | `core` | `postgres` (PostgreSQL 16 + pgvector), `ollama` (sin puerto publicado), `litellm` (gateway de modelos, puerto 4000), `litellm-postgres` y `litellm-bootstrap` (crea las claves virtuales y termina), `ingest` | Siempre activo |
 | `llmops` | `langfuse-web`, `langfuse-worker`, `langfuse-postgres`, `langfuse-clickhouse`, `langfuse-redis`, `langfuse-minio` (trazas de LLM, LAB-64) | Opcional: `--profile llmops` |
 | `observability` | `prometheus`, `grafana` (métricas de los servicios y dashboards, LAB-102) | Opcional: `--profile observability` |
+| `mlops` | `mlflow-db-init`, `mlflow-minio`, `mlflow` (experimentos y registro de modelos en <http://localhost:5001>, LAB-119; ver [`ml/README.md`](ml/README.md#experimentos-y-registro-de-modelos-lab-119)) | Opcional: `make mlops` |
 | `kafka` | — | Reservado (F4) |
 
 Activar un perfil reservado (`--profile <nombre>`) no produce errores; sus servicios llegan en historias posteriores. Los perfiles `observability` y `llmops` ya tienen servicios (ver más abajo).
