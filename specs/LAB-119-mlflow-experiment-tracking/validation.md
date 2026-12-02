@@ -81,12 +81,27 @@ las contraseñas, y los de `mlflow` y `mlflow-db-init` tampoco el nombre de usua
 | SC-004 mismo modelo con, sin y con fallo de registro | Verificado | prueba (diferencia < 1e-9) |
 | SC-005 regla de promoción | Verificado | pruebas de todas las ramas; en el servidor real solo `first` y empate |
 | SC-006 versiones cargables | Verificado | proceso limpio y servidor real |
-| SC-007 comparar variantes en la interfaz | **No verificado en la interfaz** | por API: 4 hijas con las mismas métricas, ordenables y filtrables |
+| SC-007 comparar variantes en la interfaz | Verificado | API (4 hijas, mismas métricas, filtrables) y revisión manual en la interfaz |
 | SC-008 arranque por defecto sin cambios | Verificado | sin perfil no hay servicios `mlflow*` |
 | SC-009 CI sin servidor | **Pendiente de CI** | en local, Windows y Linux, sin servidor; falta ver la CI del PR |
 | SC-010 el ADR responde las tres preguntas | **Pendiente de revisor** | ADR-0036 escrito |
 
-## T048 — pendiente (revisión en la interfaz)
+## T048 — comparación de variantes (2026-12-02)
+
+Repetido con el servidor real (`make mlops` y un `train`, versión 1, dataset `62a35958…`, commit `5b194a0`). La
+consulta de filtro devuelve las **cuatro** hijas, y todas tienen el mismo conjunto de 18 métricas (comprobado por API,
+que es lo que lee la vista *Compare*):
+
+| Variante | `val_f1_macro` | `requires_external_service` | `embedding_model_name` |
+|---|---|---|---|
+| `tfidf_logreg` | 0,8447 | false | — |
+| `tfidf_linearsvc` | 0,8246 | false | — |
+| `embedding_logreg` | 0,5859 | true | `bge-m3-deterministic-projection` |
+| `dummy_majority` | 0,0886 | false | — |
+
+**Revisión en la interfaz** (2026-12-02): la vista *Compare* de las cuatro hijas y el filtro en
+<http://localhost:5001> fueron revisados a mano por el autor y dieron el resultado esperado. Pasos seguidos:
+
 
 Con `make mlops` y un `train`: abrir el experimento `intent-classifier`, seleccionar las cuatro hijas y pulsar
 *Compare*. Filtro de búsqueda comprobado por API:
