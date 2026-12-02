@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.34.0](https://github.com/leandroAmariles/shoplab-helpdesk/compare/v0.33.0...v0.34.0) (2026-12-02)
+
+
+### Features
+
+* **ml:** [LAB-119] MLflow experiment tracking and model registry ([#210](https://github.com/leandroAmariles/shoplab-helpdesk/issues/210)) ([c7b9744](https://github.com/leandroAmariles/shoplab-helpdesk/commit/c7b9744b9ab4e88abbea454cb64e04f24a927dbb))
+
 ## [0.33.0](https://github.com/leandroAmariles/shoplab-helpdesk/compare/v0.32.0...v0.33.0) (2026-12-01)
 
 
