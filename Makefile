@@ -22,7 +22,8 @@ help: ## Muestra la ayuda de comandos disponibles
 	@echo "  up           Levanta todo: PostgreSQL, Ollama, el cluster de dev y sus tuneles"
 	@echo "  deps         Solo las dependencias del cluster en Docker: PostgreSQL y Ollama"
 	@echo "  up-all       Levanta todo el sistema con Compose, sin cluster"
-	@echo "  down         Cierra los tuneles y detiene el cluster y Compose, sin borrar volumenes"
+	@echo "  mlops        Levanta MLflow (experimentos y registro de modelos) en http://localhost:5001"
+	@echo "  down       Cierra los tuneles y detiene el cluster y Compose, sin borrar volumenes"
 	@echo "  status       Muestra el estado de los servicios de Compose"
 	@echo "  test-e2e     Ejecuta las pruebas integradas de extremo a extremo (requiere up-all)"
 	@echo ""
@@ -65,11 +66,16 @@ up: deps ## Levanta las dependencias, el clúster de dev y sus túneles
 up-all: ## Levanta todo el sistema con Docker Compose, sin clúster
 	$(COMPOSE) up -d --wait
 
-# Sin `-v`: los volúmenes (bases, modelos y clúster) se conservan.
+# Opcional y aparte del resto (LAB-119): solo MLflow, su almacén de objetos y el PostgreSQL que necesita.
+.PHONY: mlops
+mlops: ## Levanta MLflow en http://localhost:5001
+	$(COMPOSE) --profile mlops up -d --wait mlflow
+
+# Sin `-v`: los volúmenes (bases, modelos y clúster) se conservan. El perfil mlops se incluye para retirar también MLflow.
 .PHONY: down
 down: ## Cierra los túneles, detiene el clúster y retira los contenedores de Compose
 	$(MAKE) -C $(INFRA_DIR) stop
-	$(COMPOSE) down
+	$(COMPOSE) --profile mlops down
 
 .PHONY: status
 status: ## Muestra el estado de los contenedores

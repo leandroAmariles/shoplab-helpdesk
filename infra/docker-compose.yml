@@ -13,6 +13,9 @@
 #   observability  prometheus + grafana (LAB-102): Prometheus recoge del host los servicios (8082-8084) y el gateway
 #                  (8080); Grafana arranca con el origen de datos y los dashboards de infra/observability/.
 #                  Activar: --profile observability.
+#   mlops          MLflow (LAB-119): servidor de experimentos y registro de modelos, con sus metadatos en el esquema
+#                  `mlflow` de `postgres` y sus artefactos en `mlflow-minio`. Interfaz en http://localhost:5001 (solo
+#                  loopback). Activar: --profile mlops up -d --wait mlflow.
 #   kafka          reservado, sin servicios todavia (F4).
 # Activar un perfil reservado no produce error: `--profile <nombre>`.
 # GPU NVIDIA opcional: anadir `-f infra/docker-compose.gpu.yml`.
@@ -618,8 +621,93 @@ services:
       start_period: 40s
     restart: unless-stopped
 
+  # ---- Perfil mlops (LAB-119): MLflow -------------------------------------------------------------------------------
+  # Interfaz en http://localhost:${MLFLOW_PORT:-5001}, solo en loopback: no tiene autenticacion. El servidor hace de
+  # proxy de los artefactos, asi que las credenciales S3 no salen de aqui. Credenciales: marcadores SOLO para uso local.
+  # Rol y esquema `mlflow` en la base de la aplicacion. Idempotente y de un solo disparo.
+  mlflow-db-init:
+    image: ${POSTGRES_IMAGE:-pgvector/pgvector:0.8.7-pg16}
+    profiles: [mlops]
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-shoplab}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-change-me-local-only}
+      APP_DB: ${POSTGRES_DB:-shoplab}
+      MLFLOW_DB_PASSWORD: ${MLFLOW_DB_PASSWORD:-change-me-local-only}
+    entrypoint: ["bash", "/mlflow-db-init.sh"]
+    volumes:
+      - ./postgres/mlflow-db-init.sh:/mlflow-db-init.sh:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  mlflow-minio:
+    image: ${MLFLOW_MINIO_IMAGE:-cgr.dev/chainguard/minio@sha256:304e0bbeb70a9aa0c40ff26d5a9c0a24296019c6d326ba8b75214fb73441d6e9}
+    profiles: [mlops]
+    # El bucket `mlflow` es el directorio /data/mlflow: se crea antes de arrancar el servidor.
+    entrypoint: sh
+    command:
+      - -c
+      - mkdir -p /data/mlflow && minio server --address ":9000" --console-address ":9001" /data
+    environment:
+      MINIO_ROOT_USER: mlflow
+      MINIO_ROOT_PASSWORD: ${MLFLOW_S3_PASSWORD:-change-me-local-only}
+    volumes:
+      - mlflow_minio_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "mc ready local"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+    restart: unless-stopped
+
+  mlflow:
+    image: ${MLFLOW_IMAGE:-ghcr.io/mlflow/mlflow:v3.18.0-full}
+    profiles: [mlops]
+    command:
+      - mlflow
+      - server
+      - --host=0.0.0.0
+      - --port=5000
+      - --workers=2
+      - --serve-artifacts
+      # Cabeceras Host admitidas: la interfaz desde el host y, en la red del compose, `mlflow:5000` (LAB-120).
+      - --allowed-hosts=localhost:*,127.0.0.1:*,mlflow:5000
+    environment:
+      # El rol `mlflow` tiene search_path = mlflow en esta base: todas sus tablas caen en ese esquema.
+      MLFLOW_BACKEND_STORE_URI: postgresql://mlflow:${MLFLOW_DB_PASSWORD:-change-me-local-only}@postgres:5432/${POSTGRES_DB:-shoplab}
+      MLFLOW_ARTIFACTS_DESTINATION: s3://mlflow
+      MLFLOW_S3_ENDPOINT_URL: http://mlflow-minio:9000
+      AWS_ACCESS_KEY_ID: mlflow
+      AWS_SECRET_ACCESS_KEY: ${MLFLOW_S3_PASSWORD:-change-me-local-only}
+      AWS_DEFAULT_REGION: us-east-1
+      MLFLOW_DISABLE_TELEMETRY: "true"
+      # Sin ejecutores de trabajos de GenAI (scorers): aqui no se usan (eso es Langfuse) y ocupaban ~1,9 GiB.
+      MLFLOW_SERVER_ENABLE_JOB_EXECUTION: "false"
+    ports:
+      - "127.0.0.1:${MLFLOW_PORT:-5001}:5000"
+    depends_on:
+      mlflow-db-init:
+        condition: service_completed_successfully
+      mlflow-minio:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:5000/health', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 90s
+    restart: unless-stopped
+
 volumes:
   pgdata:
+  mlflow_minio_data:
   ollama_models:
   litellm_postgres_data:
   prometheus_data:
