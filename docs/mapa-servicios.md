@@ -41,7 +41,7 @@ Este documento define la topología oficial, las fronteras de datos y los protoc
 
 - **Estado**: extraído (LAB-59, [ADR-0034](adr/0034-extraccion-de-chat-service.md)).
 - **Repositorio**: `shoplab-chat-service`
-- **Contexto delimitado**: Orquesta el flujo de atención al cliente en tiempo real mediante streaming SSE, citas RAG contra `retrieval-service`, conversación de cortesía acotada, clasificación de intención con filtros por metadatos (LAB-36, ver `chat-streaming.md`), memoria contextual de turnos, feedback/promoción a golden, prompts versionados y trazas OTLP en Langfuse.
+- **Contexto delimitado**: Orquesta el flujo de atención al cliente en tiempo real mediante streaming SSE, citas RAG contra `retrieval-service`, conversación de cortesía acotada, clasificación de intención con filtros por metadatos (LAB-36, ver `chat-streaming.md`), búsqueda de contexto vectorial o híbrida según `shoplab.chat.rag.search-mode` (LAB-35, por defecto `vector`), memoria contextual de turnos, feedback/promoción a golden, prompts versionados y trazas OTLP en Langfuse.
 - **Base de datos**: propia (`chat`), sin `pgvector`.
   - `chat.conversation_turn`: Historial inmutable de turnos de conversación, `turn_id` público, citas entregadas y trazas OTLP.
   - `chat.feedback`: Valoraciones 👍 / 👎 de respuestas, comentarios libres y estado de promoción a dataset golden (LAB-33).
@@ -70,20 +70,25 @@ Este documento define la topología oficial, las fronteras de datos y los protoc
 - **Base de datos**: propia (`retrieval`), con la extensión `pgvector`.
   - `document`: Catálogo de documentos fuente ingeridos (políticas, manuales, FAQs) y entrada lógica `catalog:olist`.
   - `chunk`: Fragmentos de texto con vectores (`vector(1024)`), columna `source_type` (`KNOWLEDGE` | `PRODUCT`) e índices HNSW parciales por tipo.
+  - `chunk_lexical`: Representación `tsvector` de cada fragmento (índice GIN, configuración `shoplab_fts`), mantenida por un
+    disparador; es la rama de texto completo de la búsqueda híbrida (LAB-35, [ADR-0038](adr/0038-busqueda-hibrida-tsvector-rrf.md)).
   - `indexing_lock`: Arriendo que deja indexar a una sola instancia a la vez por nombre lógico (`knowledge`, `catalog`).
   - `catalog_sync_run`: Historial de ejecuciones de sincronización del catálogo (`RUNNING`, `COMPLETED`, `FAILED`).
 - **APIs expuestas** (contrato en `shoplab-contracts`):
   - `GET /api/knowledge/search`: Búsqueda semántica en la base de conocimiento (`KNOWLEDGE`) o en el catálogo (`PRODUCT`),
     con filtros opcionales por metadatos (`sourceType`, `topics`, `documentType`, `category`, `minPrice`, `maxPrice`,
-    `inStock`; LAB-36). Un filtro inválido responde `422 SLHD_RETR_00014`.
+    `inStock`; LAB-36). Un filtro inválido responde `422 SLHD_RETR_00014`. El parámetro opcional `searchMode`
+    (`VECTOR` por defecto, `HYBRID`; LAB-35) añade la rama de texto completo y fusiona las dos listas con Reciprocal Rank
+    Fusion; la respuesta híbrida suma `mode`, `degraded`, `vectorCandidates`, `lexicalCandidates` y, por resultado,
+    `fusedScore` y `branches`. Un modo desconocido responde `422 SLHD_RETR_00015`.
   - `GET /api/knowledge/products/search`: Búsqueda semántica de productos del catálogo en lenguaje natural (`PRODUCT`);
-    acepta los filtros `category`, `minPrice`, `maxPrice` e `inStock` (LAB-36).
+    acepta los filtros `category`, `minPrice`, `maxPrice` e `inStock` (LAB-36) y el mismo `searchMode` (LAB-35).
   - `POST /api/knowledge/catalog/sync`: Dispara la sincronización asíncrona del catálogo desde `catalog-service`.
   - `GET /api/knowledge/catalog/sync/status`: Consulta el estado de la última sincronización del catálogo.
   - `POST /api/documents`: Registro y carga de documentos en el corpus.
   - `GET /api/documents`: Listado y estado de indexación.
   - `GET /actuator/health`, `GET /actuator/prometheus`.
-- **Previsto, todavía no existe**: búsqueda híbrida con BM25 y reranking (F3), servidor MCP con
+- **Previsto, todavía no existe**: reranking (F3), servidor MCP con
   `search_knowledge_base`, y los eventos Kafka `retrieval.document.indexed` (produce) e `ingest.document.parsed`
   (consume, LAB-47).
 - **Dependencias**: `ingest` por HTTP, `catalog-service` por HTTP (`GET /api/catalog/products`), el gateway de modelos (`embeddings`, `bge-m3`) y su PostgreSQL.

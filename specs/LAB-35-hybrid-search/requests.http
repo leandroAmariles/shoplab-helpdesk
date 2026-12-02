@@ -1,0 +1,124 @@
+# LAB-35 — Búsqueda híbrida (vectorial + texto completo con fusión RRF)
+# Casos de prueba de la lógica de negocio del spec, en orden de ejecución (IntelliJ HTTP Client / VS Code REST Client).
+#
+# Requisitos: retrieval-service con la migración V8 y la base de conocimiento (data/kb) indexada con el modelo activo.
+# Para la sección de chat, chat-service con SHOPLAB_CHAT_RAG_SEARCH_MODE=hybrid (o vector para comparar).
+#
+# Not covered here (no alcanzable por HTTP o necesita manipular el entorno):
+#   - FR-013 / US3 esc. 5 (degradación por fallo del modelo de embeddings): requiere tumbar el modelo; cubierto por
+#     HybridSearchExecutorTests, JdbcHybridFilteredIntegrationTests y el contrato shouldReturnDegradedHybridResults.
+#   - FR-001 / FR-002 (disparador y relleno de V8): RetrievalSchemaV8IntegrationTests y RetrievalSchemaV8BackfillTests.
+#   - FR-008 / US2 esc. 3 (chunks pendientes u otro modelo de embeddings): JdbcHybridFilteredIntegrationTests.
+#   - FR-019 (métricas, trazas y logs): MicrometerHybridMetricsTests, ChatHybridTracingTests, HybridSearchLogSafetyTests.
+#   - US3 esc. 3 (comparación de recuperación en ambos modos): `shoplab-eval retrieval --search-mode vector|hybrid`.
+#   - US3 esc. 4 (seguimiento con memoria): StreamChatHybridTests; por HTTP depende del historial de la conversación.
+
+@retrievalUrl = http://localhost:8080
+@chatUrl = http://localhost:8083
+
+### FR-003 / US1 Scenario 1 "Un término literal sube con el modo híbrido" — expects 200, mode HYBRID, degraded=false
+GET {{retrievalUrl}}/api/knowledge/search?query=¿aceptan pago con boleto?&limit=5&searchMode=HYBRID
+
+> {%
+    client.test("hybrid answer carries the additive fields", function () {
+        client.assert(response.status === 200, "status");
+        client.assert(response.body.mode === "HYBRID", "mode");
+        client.assert(response.body.degraded === false, "degraded");
+        client.assert(response.body.results.length <= 5, "at most limit");
+    });
+%}
+
+### FR-003 / US1 Scenario 1 (referencia) "La misma consulta solo vectorial" — expects 200 sin campos híbridos
+GET {{retrievalUrl}}/api/knowledge/search?query=¿aceptan pago con boleto?&limit=5
+
+> {%
+    client.test("vector answer has no hybrid fields", function () {
+        client.assert(response.status === 200, "status");
+        client.assert(response.body.mode === undefined, "no mode");
+        client.assert(response.body.results[0].fusedScore === undefined, "no fusedScore");
+    });
+%}
+
+### FR-003 / US1 Scenario 2 "Una paráfrasis sin términos compartidos se sigue recuperando" — expects 200 con resultados
+GET {{retrievalUrl}}/api/knowledge/search?query=¿puedo devolver lo que compré?&limit=5&searchMode=HYBRID
+
+### FR-011 / US1 Scenario 3 "Un chunk de ambas ramas aparece una sola vez con las dos ramas" — expects 200, branches [VECTOR, LEXICAL]
+GET {{retrievalUrl}}/api/knowledge/search?query=boleto vence 3 días corridos&limit=5&searchMode=HYBRID
+
+### FR-005 / US1 Scenario 4 "Dos ejecuciones idénticas dan el mismo orden y las mismas puntuaciones" — expects el mismo cuerpo que la anterior
+GET {{retrievalUrl}}/api/knowledge/search?query=boleto vence 3 días corridos&limit=5&searchMode=HYBRID
+
+### FR-007 / US1 Scenario 5 "Consulta sin coincidencia léxica equivale a la vectorial" — expects 200 con resultados, lexicalCandidates 0
+GET {{retrievalUrl}}/api/knowledge/search?query=zzzqxv kkkwyp&limit=5&searchMode=HYBRID
+
+### FR-007 / US1 Scenario 5 "Solo palabras vacías: no falla ni queda vacía" — expects 200 con resultados
+GET {{retrievalUrl}}/api/knowledge/search?query=de la en el con&limit=5&searchMode=HYBRID
+
+### FR-004 / US1 Scenario 6 "Límite inferior: limit=1 devuelve a lo sumo un chunk" — expects 200, results <= 1
+GET {{retrievalUrl}}/api/knowledge/search?query=boleto&limit=1&searchMode=HYBRID
+
+> {%
+    client.test("at most one result", function () {
+        client.assert(response.body.results.length <= 1, "limit 1");
+    });
+%}
+
+### FR-004 / US1 Scenario 6 "Límite superior: limit=50 devuelve a lo sumo 50 chunks únicos" — expects 200, results <= 50
+GET {{retrievalUrl}}/api/knowledge/search?query=pago&limit=50&searchMode=HYBRID
+
+### FR-004 / SC-004 "Fuera del límite: limit=51 se acota a 50 igual que la búsqueda vectorial" — expects 200, results == 50
+GET {{retrievalUrl}}/api/knowledge/search?query=boleto&limit=51&searchMode=HYBRID
+
+> {%
+    client.test("limit is clamped like the vector search", function () {
+        client.assert(response.status === 200, "status");
+        client.assert(response.body.results.length === 50, "clamped to 50");
+    });
+%}
+
+### FR-004 / SC-004 "Límite 0 se acota a 1 igual que la búsqueda vectorial" — expects 200, results == 1
+GET {{retrievalUrl}}/api/knowledge/search?query=boleto&limit=0&searchMode=HYBRID
+
+### FR-008 / FR-009 / US2 Scenario 1 "Híbrida con filtros de conocimiento: solo KNOWLEDGE que cumple topics y documentType" — expects 200
+GET {{retrievalUrl}}/api/knowledge/search?query=plazo de devolución&limit=5&sourceType=KNOWLEDGE&topics=returns&documentType=policy&searchMode=HYBRID
+
+### FR-008 / US2 Scenario 2 "Híbrida de catálogo con filtros" — expects 200, solo productos que cumplen category, maxPrice e inStock
+GET {{retrievalUrl}}/api/knowledge/products/search?query=perfume 89.90&limit=5&category=perfumery&maxPrice=200&inStock=true&searchMode=HYBRID
+
+### FR-010 / US2 Scenario 4 "Catálogo sin searchMode: contrato previo" — expects 200 sin campos híbridos
+GET {{retrievalUrl}}/api/knowledge/products/search?query=zapatillas para lluvia&limit=5
+
+### FR-010 / US2 Scenario 4 "VECTOR explícito equivale a no enviar modo" — expects 200 sin campos híbridos
+GET {{retrievalUrl}}/api/knowledge/search?query=plazo de devolución&limit=5&searchMode=VECTOR
+
+### FR-012 / US2 Scenario 6 "Modo desconocido se rechaza antes de embeber" — expects 422 SLHD_RETR_00015
+GET {{retrievalUrl}}/api/knowledge/search?query=plazo de devolución&searchMode=FULLTEXT
+
+### FR-012 / US2 Scenario 6 "El modo es sensible a mayúsculas: hybrid en minúsculas" — expects 422 SLHD_RETR_00015
+GET {{retrievalUrl}}/api/knowledge/search?query=plazo de devolución&searchMode=hybrid
+
+### FR-012 / US2 Scenario 6 "Consulta en blanco con modo híbrido" — expects 422 SLHD_RETR_00009
+GET {{retrievalUrl}}/api/knowledge/search?query=%20%20&searchMode=HYBRID
+
+### FR-012 "Filtro fuera de la lista blanca con modo híbrido" — expects 422 SLHD_RETR_00014
+GET {{retrievalUrl}}/api/knowledge/search?query=plazo&topics=not-a-topic&searchMode=HYBRID
+
+### FR-006 "La consulta es texto libre: operadores de tsquery no se interpretan" — expects 200 sin error
+GET {{retrievalUrl}}/api/knowledge/search?query=a & b|!c :* 'x&limit=5&searchMode=HYBRID
+
+### FR-012 / US2 Scenario 7 "Combinación válida sin coincidencias" — expects 200 con lista vacía, nunca 500
+GET {{retrievalUrl}}/api/knowledge/search?query=boleto&limit=5&sourceType=PRODUCT&minPrice=300&maxPrice=301&inStock=true&searchMode=HYBRID
+
+### FR-014 / FR-015 / US3 Scenario 1 "Chat con modo híbrido: SSE con sources y done" — expects 200 text/event-stream (SHOPLAB_CHAT_RAG_SEARCH_MODE=hybrid)
+POST {{chatUrl}}/api/chat
+Content-Type: application/json
+Accept: text/event-stream
+
+{ "message": "¿Cuántos días corridos tiene el boleto para vencer?" }
+
+### FR-014 / US3 Scenario 2 "Con el modo vector el flujo es el previo a LAB-35" — expects 200 text/event-stream (SHOPLAB_CHAT_RAG_SEARCH_MODE=vector)
+POST {{chatUrl}}/api/chat
+Content-Type: application/json
+Accept: text/event-stream
+
+{ "message": "¿Cuántos días corridos tiene el boleto para vencer?" }

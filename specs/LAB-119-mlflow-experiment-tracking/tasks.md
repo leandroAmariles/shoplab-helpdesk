@@ -310,6 +310,7 @@ y clasificar un mensaje en español y otro en portugués.
 - [X] T048 [US5] Validación manual en la interfaz: vista de comparación de las cuatro variantes y filtro por
   `shoplab.dataset_sha256` y `shoplab.git_commit`; anotar en `validation.md` la consulta de filtro usada y que
   `embedding_logreg` se identifica como `bge-m3-deterministic-projection`
+
 ## Phase 8: User Story 6 - ADR (P3)
 
 **Goal**: dejar escrita la decisión y la frontera con Langfuse.

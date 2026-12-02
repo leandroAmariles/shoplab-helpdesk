@@ -102,7 +102,6 @@ que es lo que lee la vista *Compare*):
 **Revisión en la interfaz** (2026-12-02): la vista *Compare* de las cuatro hijas y el filtro en
 <http://localhost:5001> fueron revisados a mano por el autor y dieron el resultado esperado. Pasos seguidos:
 
-
 Con `make mlops` y un `train`: abrir el experimento `intent-classifier`, seleccionar las cuatro hijas y pulsar
 *Compare*. Filtro de búsqueda comprobado por API:
 
