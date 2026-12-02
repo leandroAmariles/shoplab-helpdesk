@@ -1,0 +1,144 @@
+### Variables para las pruebas de LAB-34 (a través del gateway en localhost:8080)
+@baseUrl = http://localhost:8080
+
+# Not covered here:
+# - FR-002 / FR-018 / FR-020: soberanía de datos sin acceso SQL a catalog y cobertura/contratos deterministas en CI (verificados por ArchUnit, Testcontainers y WireMock).
+
+### US1 / FR-011 — Estado inicial de sincronización antes de indexar — expects 200 (IDLE o última corrida)
+GET {{baseUrl}}/api/knowledge/catalog/sync/status
+
+> {%
+    client.test("Status 200 on sync status", function() {
+        client.assert(response.status === 200, "Expected 200 OK");
+    });
+%}
+
+### US1 / Rule boundary — maxProducts = 0 es rechazado — expects 422 SLHD_RETR_00013
+POST {{baseUrl}}/api/knowledge/catalog/sync?maxProducts=0
+
+> {%
+    client.test("Rejects maxProducts=0 with 422", function() {
+        client.assert(response.status === 422, "Expected 422");
+        client.assert(response.body.code === "SLHD_RETR_00013", "Expected SLHD_RETR_00013");
+    });
+%}
+
+### US1 / FR-011 — Disparar sincronización acotada (smoke test maxProducts=200) — expects 202 RUNNING
+POST {{baseUrl}}/api/knowledge/catalog/sync?maxProducts=200
+
+> {%
+    client.test("Accepts bounded catalog sync", function() {
+        client.assert(response.status === 202, "Expected 202 Accepted");
+        client.assert(response.body.status === "RUNNING", "Expected RUNNING");
+    });
+%}
+
+### US1 / FR-010 / Edge Case — Segunda sincronización simultánea mientras el arriendo está tomado — expects 409 SLHD_RETR_00012
+POST {{baseUrl}}/api/knowledge/catalog/sync
+
+> {%
+    client.test("Rejects concurrent sync with 409", function() {
+        client.assert(response.status === 409, "Expected 409 Conflict");
+        client.assert(response.body.code === "SLHD_RETR_00012", "Expected SLHD_RETR_00012");
+    });
+%}
+
+### US1 / US4 — Consultar progreso de la sincronización hasta COMPLETED — expects 200
+GET {{baseUrl}}/api/knowledge/catalog/sync/status
+
+> {%
+    client.test("Returns sync status", function() {
+        client.assert(response.status === 200, "Expected 200 OK");
+    });
+%}
+
+### US1 / FR-001 — Disparar sincronización completa del catálogo de Olist (32.951 productos) — expects 202 RUNNING
+POST {{baseUrl}}/api/knowledge/catalog/sync
+
+> {%
+    client.test("Accepts full catalog sync", function() {
+        client.assert(response.status === 202, "Expected 202 Accepted");
+    });
+%}
+
+### US1 / FR-008 — Re-ejecución idempotente sin cambios (force=false) — expects 202 (al terminar: indexedCount=0, unchangedCount=32951)
+POST {{baseUrl}}/api/knowledge/catalog/sync?force=false
+
+### US4 — Reindexación forzada (force=true) tras cambio de modelo — expects 202
+POST {{baseUrl}}/api/knowledge/catalog/sync?force=true
+
+### US2 / Scenario "La búsqueda zapatillas para lluvia devuelve productos relevantes" — expects 200 con productos y metadatos
+GET {{baseUrl}}/api/knowledge/products/search?query=zapatillas%20para%20lluvia&limit=5
+
+> {%
+    client.test("Returns product hits for zapatillas para lluvia", function() {
+        client.assert(response.status === 200, "Expected 200 OK");
+        client.assert(response.body.results.length > 0, "Expected non-empty results");
+    });
+%}
+
+### US2 / Scenario "Consultas en español sobre categorías Olist" — expects 200
+GET {{baseUrl}}/api/knowledge/products/search?query=art%C3%ADculos%20para%20beb%C3%A9&limit=5
+
+> {%
+    client.test("Returns baby category products", function() {
+        client.assert(response.status === 200, "Expected 200 OK");
+    });
+%}
+
+### US2 / Rule boundary — limit = 1 (mínimo válido) — expects 200
+GET {{baseUrl}}/api/knowledge/products/search?query=perfume&limit=1
+
+> {%
+    client.test("Accepts limit=1", function() {
+        client.assert(response.status === 200, "Expected 200 OK");
+        client.assert(response.body.results.length <= 1, "Expected at most 1 hit");
+    });
+%}
+
+### US2 / Rule boundary — limit = 50 (máximo válido) — expects 200
+GET {{baseUrl}}/api/knowledge/products/search?query=perfume&limit=50
+
+> {%
+    client.test("Accepts limit=50", function() {
+        client.assert(response.status === 200, "Expected 200 OK");
+    });
+%}
+
+### US2 / Rule boundary — limit = 51 (fuera de rango) — expects 422 SLHD_RETR_00009
+GET {{baseUrl}}/api/knowledge/products/search?query=perfume&limit=51
+
+> {%
+    client.test("Rejects limit=51 with 422", function() {
+        client.assert(response.status === 422, "Expected 422");
+        client.assert(response.body.code === "SLHD_RETR_00009", "Expected SLHD_RETR_00009");
+    });
+%}
+
+### US2 / FR-015 / Edge Case — Consulta vacía o solo espacios — expects 422 SLHD_RETR_00009
+GET {{baseUrl}}/api/knowledge/products/search?query=%20%20%20
+
+> {%
+    client.test("Rejects blank query with 422", function() {
+        client.assert(response.status === 422, "Expected 422");
+        client.assert(response.body.code === "SLHD_RETR_00009", "Expected SLHD_RETR_00009");
+    });
+%}
+
+### US3 / FR-016 — Aislamiento: búsqueda de conocimiento (F2) solo devuelve políticas/FAQs — expects 200 sin productos
+GET {{baseUrl}}/api/knowledge/search?query=plazo%20de%20devolucion&limit=5
+
+> {%
+    client.test("Knowledge search excludes catalog products", function() {
+        client.assert(response.status === 200, "Expected 200 OK");
+    });
+%}
+
+### US3 / FR-017 — Aislamiento administrativo: listado de documentos no incluye catalog:olist ni 32.951 productos — expects 200
+GET {{baseUrl}}/api/documents
+
+> {%
+    client.test("Admin document list excludes catalog parent", function() {
+        client.assert(response.status === 200, "Expected 200 OK");
+    });
+%}

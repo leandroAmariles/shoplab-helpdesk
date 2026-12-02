@@ -80,6 +80,34 @@ El archivo de `data/kb/` sigue siendo la fuente: si cambias una política, cámb
 después vuelve a subirla. Un documento en **Error** por una caída del modelo de embeddings se reindexa solo; si el
 documento está mal (sin texto, dañado), la subida lo rechaza con la causa y no guarda nada.
 
+## Búsqueda híbrida (LAB-35)
+
+La búsqueda normal compara significado y falla con lo que el cliente escribe literal: un plazo (`30 días`), un precio
+(`R$ 39,90`), un estado (`invoiced`) o el nombre de una política. El modo híbrido suma una segunda búsqueda por texto
+completo de PostgreSQL y fusiona las dos listas con Reciprocal Rank Fusion
+([ADR-0038](adr/0038-busqueda-hibrida-tsvector-rrf.md)). No hay que reindexar nada para usarlo.
+
+| Qué | Valor |
+|---|---|
+| Pedirlo | `searchMode=HYBRID` en `GET /api/knowledge/search` o `/api/knowledge/products/search`. Sin el parámetro (o con `VECTOR`) la respuesta es la de siempre. Cualquier otro valor responde `422 SLHD_RETR_00015`. |
+| En el chat | `SHOPLAB_CHAT_RAG_SEARCH_MODE=hybrid` (por defecto `vector`). Los umbrales de similitud siguen leyendo el coseno. |
+| Ajustes del servicio | `shoplab.retrieval.hybrid.*`: constante `rrf-k` (60), `candidate-multiplier` (4), tiempo máximo por rama (`branch-timeout`, 5 s) y largo máximo de la consulta léxica. |
+| Respuesta | Se suman `mode`, `degraded`, `degradationReason`, `vectorCandidates`, `lexicalCandidates` y, por resultado, `fusedScore` y `branches` (`VECTOR`, `LEXICAL` o ambas). `score` sigue siendo el coseno (también para lo que solo encontró el texto) y vale `0` únicamente si la búsqueda está degradada por falta de embedding. |
+| Si el modelo de embeddings falla | Responde solo el texto completo con `degraded=true`; si falla el texto completo, responde solo el vectorial. |
+
+**Qué no hace.** No usa raíces de palabras: `devolución` no encuentra `devoluciones` por sí solo (eso lo cubre la rama
+vectorial). Tampoco es BM25: PostgreSQL ordena con `ts_rank_cd`.
+
+### Cómo leer la comparación de evaluación
+
+`shoplab-eval retrieval --search-mode hybrid` mide la recuperación con el mismo dataset y las mismas métricas que el modo
+vectorial (hit rate@k, recall@k y MRR); el modo queda guardado en el historial como `retrieval_config.search_mode` y
+`compare` lo muestra como diferencia entre ejecuciones. Para medir el chat completo, se arranca el servicio con
+`SHOPLAB_CHAT_RAG_SEARCH_MODE=hybrid` y se ejecuta `quality`. El conjunto `golden-lexical.jsonl` (preguntas con un término
+literal y paráfrasis de control) se valida con `validate --focused` y sirve para comprobar que el modo híbrido gana en lo
+literal sin perder en lo semántico. Los resultados medidos están en
+[`specs/LAB-35-hybrid-search/validation.md`](../specs/LAB-35-hybrid-search/validation.md).
+
 ## Qué no incluye
 
 Respuestas del asistente con citas (las da `chat`); varios idiomas; y borrar, descargar o editar documentos desde la

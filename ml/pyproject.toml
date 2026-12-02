@@ -10,6 +10,7 @@ dependencies = [
     "matplotlib>=3.9",
     "ipykernel>=6.29",
     "scikit-learn>=1.5",
+    "mlflow==3.18.0",
 ]
 
 [dependency-groups]

@@ -56,3 +56,13 @@ DEFAULT_EVAL_REPORT_PATH: Path = ARTIFACTS_DIR / "eval_report.json"
 DEFAULT_REPORT_OUT_PATH: Path = DEFAULT_EVAL_REPORT_PATH
 
 SCHEMA_VERSION: str = "1.0"
+
+# LAB-119: experiment tracking, model registry and promotion
+EXPERIMENT_NAME: str = "intent-classifier"
+REGISTERED_MODEL_NAME: str = "intent-classifier"
+ALIAS_CHALLENGER: str = "challenger"
+ALIAS_CHAMPION: str = "champion"
+DEFAULT_TRACKING_URI: str = "http://localhost:5001"
+TRACKING_URI_ENV: str = "MLFLOW_TRACKING_URI"
+PREFLIGHT_TIMEOUT_SECONDS: float = 3.0
+PROMOTION_LOCK_PATH: Path = ARTIFACTS_DIR / ".promotion.lock"

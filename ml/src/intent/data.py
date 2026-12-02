@@ -36,6 +36,16 @@ def compute_file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def compute_dataset_sha256(path: Path) -> str:
+    """Return the SHA-256 of a text dataset with CRLF normalized to LF (LAB-119).
+
+    The same content must identify the same data on every operating system; use compute_file_sha256 for binaries.
+    """
+    if not path.exists() or not path.is_file():
+        raise ClassifierConfigurationError(f"No se encontró el archivo requerido: {path}")
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
 def is_dataset_human_reviewed(review_path: Path | None = DEFAULT_REVIEW_PATH) -> bool:
     """Return True only when REVIEW.md exists and is no longer marked as BORRADOR / pendiente."""
     if review_path is None or not review_path.exists():
@@ -133,7 +143,7 @@ def load_split_dataset(
 
     return SplitDataset(
         dataset_path=dataset_path,
-        dataset_sha256=compute_file_sha256(dataset_path),
+        dataset_sha256=compute_dataset_sha256(dataset_path),
         human_reviewed=is_dataset_human_reviewed(review_path),
         train=train,
         val=val,

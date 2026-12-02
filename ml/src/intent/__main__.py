@@ -1,6 +1,7 @@
-"""Multi-command dispatcher for python -m intent (train, evaluate, embed-cache)."""
+"""Multi-command dispatcher for python -m intent (train, evaluate, embed-cache, promote)."""
 
 import argparse
+import os
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -8,6 +9,8 @@ from pathlib import Path
 from .constants import (
     DEFAULT_DATASET_PATH,
     DEFAULT_EMBEDDINGS_CACHE_PATH,
+    DEFAULT_TRACKING_URI,
+    TRACKING_URI_ENV,
 )
 from .data import load_intents_jsonl, validate_dataset_integrity
 from .embeddings import (
@@ -17,6 +20,7 @@ from .embeddings import (
     build_deterministic_embeddings_cache,
     sha256_text,
 )
+from .errors import TrackingUnavailableError
 from .evaluate import main as evaluate_main
 from .preprocess import preprocess_text
 from .train import main as train_main
@@ -90,11 +94,82 @@ def _run_embed_cache(argv: Sequence[str]) -> int:
         return 2
 
 
+def _run_promote(argv: Sequence[str]) -> int:
+    """Promote challenger to champion (LAB-119). Exit codes: contracts/cli.md of the feature."""
+    parser = argparse.ArgumentParser(
+        prog="python -m intent promote",
+        description="Evalúa una versión registrada en test y la promueve a champion solo si mejora.",
+    )
+    parser.add_argument("--version", type=int, default=None, help="Versión candidata (por defecto: challenger).")
+    parser.add_argument(
+        "--dataset",
+        type=Path,
+        default=DEFAULT_DATASET_PATH,
+        help="Dataset cuyo test se evalúa (por defecto: %(default)s).",
+    )
+    parser.add_argument(
+        "--tracking-uri",
+        default=None,
+        help=f"Servidor MLflow (por defecto: ${TRACKING_URI_ENV} o {DEFAULT_TRACKING_URI}).",
+    )
+    parser.add_argument(
+        "--reevaluate-champion",
+        action="store_true",
+        help="Si el champion se midió con otro dataset, medirlo con el actual antes de decidir.",
+    )
+    parser.add_argument(
+        "--bootstrap",
+        action="store_true",
+        help="Permite designar champion cuando hubo uno y ya no existe.",
+    )
+    args = parser.parse_args(argv)
+
+    # Imported here: the other subcommands do not need mlflow.
+    from .promotion.rule import OUTCOME_REJECTED, PROMOTING_OUTCOMES
+    from .promotion.service import promote
+    from .tracking.mlflow_adapter import MlflowModelRegistry, preflight
+
+    tracking_uri = args.tracking_uri or os.environ.get(TRACKING_URI_ENV) or DEFAULT_TRACKING_URI
+    try:
+        preflight(tracking_uri)
+        result = promote(
+            MlflowModelRegistry(tracking_uri),
+            dataset_path=args.dataset,
+            version=args.version,
+            reevaluate_champion=args.reevaluate_champion,
+            bootstrap=args.bootstrap,
+        )
+    except TrackingUnavailableError as exc:
+        print(f"Error de seguimiento: {exc}", file=sys.stderr)
+        return 3
+    except Exception as exc:
+        print(f"Error en promote: {exc}", file=sys.stderr)
+        return 2
+
+    decision = result.decision
+    for warning in result.warnings:
+        print(f"Aviso: {warning}", file=sys.stderr)
+    print(
+        f"Decisión: {decision.outcome}\n"
+        f"Motivo: {decision.reason}\n"
+        f"Candidata: versión {decision.candidate_version}, F1 macro en test {_format_f1(decision.candidate_f1)}\n"
+        f"Champion anterior: versión {decision.champion_version or '—'}, "
+        f"F1 macro en test {_format_f1(decision.champion_f1)}"
+    )
+    if decision.outcome in PROMOTING_OUTCOMES:
+        return 0
+    return 2 if decision.outcome == OUTCOME_REJECTED else 1
+
+
+def _format_f1(value: float | None) -> str:
+    return "—" if value is None else f"{value:.6f}"
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Dispatch subcommands when run as python -m intent."""
     raw_args = list(sys.argv[1:] if argv is None else argv)
     if not raw_args or raw_args[0] in ("-h", "--help"):
-        print("Uso: python -m intent [train|evaluate|embed-cache] [opciones]")
+        print("Uso: python -m intent [train|evaluate|embed-cache|promote] [opciones]")
         print("O ejecute directamente: python -m intent.train o python -m intent.evaluate")
         return 0
 
@@ -107,8 +182,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         return evaluate_main(rest)
     elif subcommand == "embed-cache":
         return _run_embed_cache(rest)
+    elif subcommand == "promote":
+        return _run_promote(rest)
     else:
-        print(f"Subcomando desconocido: {subcommand}. Opciones válidas: train, evaluate, embed-cache.", file=sys.stderr)
+        print(
+            f"Subcomando desconocido: {subcommand}. Opciones válidas: train, evaluate, embed-cache, promote.",
+            file=sys.stderr,
+        )
         return 2
 
 

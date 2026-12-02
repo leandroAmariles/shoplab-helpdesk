@@ -25,7 +25,7 @@ Siguiendo la estrategia de extracción temprana ([ADR-0031](docs/adr/0031-extrac
 | Carpeta | Contenido |
 | --- | --- |
 | `notebooks/` | Experimentos: [comparativo de estrategias de chunking](notebooks/README.md) |
-| `ml/` | ML y MLOps (F8): [análisis exploratorio de Olist](ml/README.md), [dataset de intenciones](ml/README.md#dataset-de-intenciones-del-cliente-lab-117) y [clasificador de intención con scikit-learn](ml/README.md#clasificador-de-intención-con-scikit-learn-lab-118) |
+| `ml/` | ML y MLOps (F8): [análisis exploratorio de Olist](ml/README.md), [dataset de intenciones](ml/README.md#dataset-de-intenciones-del-cliente-lab-117) y [clasificador de intención con scikit-learn](ml/README.md#clasificador-de-intención-con-scikit-learn-lab-118) y [experimentos y registro de modelos con MLflow](ml/README.md#experimentos-y-registro-de-modelos-lab-119) |
 | `data/` | Políticas, FAQs y scripts de carga |
 | `infra/` | docker compose, Keycloak, observabilidad |
 | `docs/` | Guías por fase y ADRs |
@@ -83,11 +83,19 @@ Para disponer de todos los repositorios hermanos en carpetas adyacentes (`../`):
 - En Linux / macOS / Git Bash: `make clone-all`
 - En Windows (PowerShell): `pwsh scripts/clone-all.ps1`
 
-#### 2. Levantar el sistema completo con GHCR
-Copia las variables de entorno y arranca todos los servicios con imágenes preconstruidas publicadas en GHCR con versiones fijadas en `.env` (prohibido `:latest`):
+#### 2. Levantar el sistema
+Con el clúster de dev (`shoplab-infra`), en Docker solo hacen falta PostgreSQL y Ollama; las aplicaciones corren en el
+clúster y se usan por sus túneles:
 ```bash
 cp infra/.env.example infra/.env
-docker compose -f infra/docker-compose.yml up -d --wait
+make up     # PostgreSQL, Ollama (puerto 11434, GPU si la hay), clúster y túneles: http://shoplab.localtest.me:8080
+make down   # cierra los túneles y detiene todo; no borra volúmenes
+```
+
+Sin clúster, `make up-all` arranca todos los servicios con imágenes preconstruidas publicadas en GHCR con versiones fijadas en `.env` (prohibido `:latest`):
+```bash
+cp infra/.env.example infra/.env
+make up-all
 ```
 Esto levanta PostgreSQL, LiteLLM, Ollama, los servicios, Gateway, Frontend e Ingest en sus puertos canónicos:
 - **Frontend (Angular)**: [http://localhost:4200](http://localhost:4200)
@@ -110,7 +118,7 @@ Para desarrollar en un servicio sin tener que compilar los demás:
 Para llevar una ruta a un servicio extraído, ver [docs/fases/F5-mover-rutas-al-gateway.md](docs/fases/F5-mover-rutas-al-gateway.md).
 
 #### 4. Probar y verificar
-Ejecuta la suite de verificación de integración E2E:
+Con el sistema levantado con `make up-all`, ejecuta la suite de verificación de integración E2E:
 ```bash
 make test-e2e
 # O en Windows PowerShell:
@@ -178,6 +186,7 @@ La dimensión del embedding fija el tamaño de la columna `vector(n)` en las his
 | `core` | `postgres` (PostgreSQL 16 + pgvector), `ollama` (sin puerto publicado), `litellm` (gateway de modelos, puerto 4000), `litellm-postgres` y `litellm-bootstrap` (crea las claves virtuales y termina), `ingest` | Siempre activo |
 | `llmops` | `langfuse-web`, `langfuse-worker`, `langfuse-postgres`, `langfuse-clickhouse`, `langfuse-redis`, `langfuse-minio` (trazas de LLM, LAB-64) | Opcional: `--profile llmops` |
 | `observability` | `prometheus`, `grafana` (métricas de los servicios y dashboards, LAB-102) | Opcional: `--profile observability` |
+| `mlops` | `mlflow-db-init`, `mlflow-minio`, `mlflow` (experimentos y registro de modelos en <http://localhost:5001>, LAB-119; ver [`ml/README.md`](ml/README.md#experimentos-y-registro-de-modelos-lab-119)) | Opcional: `make mlops` |
 | `kafka` | — | Reservado (F4) |
 
 Activar un perfil reservado (`--profile <nombre>`) no produce errores; sus servicios llegan en historias posteriores. Los perfiles `observability` y `llmops` ya tienen servicios (ver más abajo).
@@ -188,9 +197,11 @@ Todos los comandos se ejecutan desde la raíz del repositorio.
 
 | Acción | Comando |
 | --- | --- |
-| Levantar `core` | `docker compose -f infra/docker-compose.yml up -d --wait` |
+| Todo el entorno de dev (clúster y túneles) | `make up` / `make down` |
+| Solo las dependencias del clúster | `make deps` |
+| Levantar `core` | `make up-all` |
 | Con un perfil extra | `docker compose -f infra/docker-compose.yml --profile kafka up -d --wait` |
-| Con GPU NVIDIA | `docker compose -f infra/docker-compose.yml -f infra/docker-compose.gpu.yml up -d --wait` |
+| GPU NVIDIA | `make up` y `make up-all` la usan si Docker la ofrece; `GPU=0` la desactiva |
 | Ver estado de salud | `docker compose -f infra/docker-compose.yml ps` |
 | Detener (conserva datos y modelos) | `docker compose -f infra/docker-compose.yml down` |
 | Reiniciar desde cero | `docker compose -f infra/docker-compose.yml down -v` |

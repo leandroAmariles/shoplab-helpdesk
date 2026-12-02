@@ -224,6 +224,7 @@ se reajusta sobre `train + val` (583 ejemplos) y se evalúa **una única vez** s
 cd ml
 
 # 1. Entrenar y comparar variantes (genera intent_classifier.joblib y train_metadata.json)
+#    Registra en MLflow (LAB-119, abajo): con el servidor apagado añade --no-tracking
 uv run python -m intent.train --seed 118
 
 # 2. Evaluar sobre test (verifica objetivo F1 >= 0.85 y genera eval_report.json)
@@ -243,3 +244,73 @@ Equivalentes directos mediante scripts:
 - [`artifacts/intent/train_metadata.json`](artifacts/intent/train_metadata.json): Registro de trazabilidad con tabla comparativa de las 4 variantes, mejores hiperparámetros y top features por clase.
 - [`artifacts/intent/eval_report.json`](artifacts/intent/eval_report.json): Informe completo de evaluación en test, matriz de confusión 5×5, calibración, tramos de confianza y desglose por idioma.
 - [`data/intents/embeddings_cache.npz`](data/intents/embeddings_cache.npz): Caché de 685 vectores densos para ejecución determinista en CPU y CI sin contenedores externos.
+  Son una proyección determinista (`bge-m3-deterministic-projection`), **no** vectores reales de `bge-m3`: la fila
+  `embedding_logreg` de la tabla no mide los embeddings de retrieval.
+
+El `dataset_sha256` se calcula desde LAB-119 con los saltos de línea normalizados, así que es el mismo en cualquier
+sistema (`62a35958…`). Los JSON versionados muestran el anterior de Windows (`3f9c7df3…`) hasta que se regeneren.
+
+## Experimentos y registro de modelos (LAB-119)
+
+[MLflow](https://mlflow.org/docs/latest/) guarda cada entrenamiento (parámetros, métricas, matriz de confusión, commit
+y hash del dataset), versiona el modelo y señala cuál está en uso. Decisión y límites en el
+[ADR-0036](../docs/adr/0036-mlflow-experimentos-y-registro-de-modelos.md).
+
+### Levantar el servidor
+
+Desde la raíz del repositorio:
+
+```bash
+make mlops   # o: docker compose -f infra/docker-compose.yml --profile mlops up -d --wait mlflow
+```
+
+Interfaz en <http://localhost:5001>, sin autenticación y solo en `127.0.0.1`. La primera vez descarga unos 2 GB; en
+marcha ocupa unos 700 MiB de memoria. Los datos viven en el esquema `mlflow` de Postgres y en el volumen
+`mlflow_minio_data`, y sobreviven a `make down`.
+
+### Entrenar y promover (desde `ml/`)
+
+```bash
+uv run python -m intent.train     # registra; la ganadora queda como versión con alias challenger
+uv run python -m intent promote   # evalúa en test y pasa a champion solo si mejora
+```
+
+`train` deja una ejecución por entrenamiento y una hija por variante: selecciona las cuatro hijas y pulsa *Compare*.
+Con el servidor apagado, `train` falla **antes** de entrenar (código 3); `--no-tracking` entrena sin registrar.
+
+| `promote` | Código | Cuándo |
+|---|---|---|
+| `first`, `promoted` | 0 | no había `champion`, o la candidata tiene un F1 macro **estrictamente** mayor |
+| `not_promoted`, `not_comparable` | 1 | empata o empeora, o el `champion` se midió con otro dataset |
+| `rejected` o error de configuración | 2 | datos de evaluación inválidos, candidata entrenada con otro dataset, `champion` desaparecido, bloqueo ocupado |
+| seguimiento no disponible | 3 | el servidor no responde |
+
+Opciones: `--version N` (otra candidata), `--reevaluate-champion` (mide el `champion` con el dataset actual; puede
+haber visto parte de ese test al entrenar), `--bootstrap` (designa `champion` cuando hubo uno y ya no existe). Si una
+promoción se interrumpe, borra `artifacts/intent/.promotion.lock`.
+
+### Usar el modelo en uso
+
+```bash
+MLFLOW_TRACKING_URI=http://localhost:5001 uv run python -c "import mlflow, pandas as pd; m = mlflow.pyfunc.load_model('models:/intent-classifier@champion'); print(m.predict(pd.DataFrame({'text': ['onde está meu pedido?']})))"
+```
+
+Devuelve `intent` y `proba_politica`, `proba_producto`, `proba_pedido`, `proba_escalado`, `proba_charla`. Cargar un
+modelo ejecuta código (pickle): carga solo modelos de tu registro.
+
+### Variables y reinicio
+
+| Variable | Defecto | Uso |
+|---|---|---|
+| `MLFLOW_TRACKING_URI` | `http://localhost:5001` | servidor que usan `train` y `promote` (o `--tracking-uri`) |
+| `MLFLOW_PORT`, `MLFLOW_IMAGE`, `MLFLOW_MINIO_IMAGE` | ver `infra/.env.example` | perfil `mlops` |
+| `MLFLOW_DB_PASSWORD`, `MLFLOW_S3_PASSWORD` | `change-me-local-only` | solo para uso local |
+
+Para empezar de cero se borran **juntos** el esquema y los artefactos (se pierden experimentos y modelos):
+
+```bash
+docker compose -f infra/docker-compose.yml --profile mlops rm -sf mlflow mlflow-minio
+docker compose -f infra/docker-compose.yml exec postgres psql -U shoplab -d shoplab -c "drop schema mlflow cascade"
+docker volume rm shoplab_mlflow_minio_data
+make mlops
+```
