@@ -30,3 +30,15 @@ class EvaluationTargetError(IntentClassifierError):
 
 class ClassifierConfigurationError(IntentClassifierError):
     """A required CLI file, environment variable or argument is missing or invalid (exit code 2)."""
+
+
+class TrackingUnavailableError(IntentClassifierError):
+    """The tracking server is unreachable or recording failed (exit code 3)."""
+
+
+class PromotionError(IntentClassifierError):
+    """A promotion was rejected or is misconfigured (exit code 2)."""
+
+
+class PromotionLockedError(PromotionError):
+    """Another promotion holds the local lock."""

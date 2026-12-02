@@ -38,6 +38,9 @@ jobs:
               - 'ml/**'
               - 'data/kb/**'
               - 'data/olist/**'
+              # LAB-119: ml/ prueba el perfil mlops del compose.
+              - 'infra/docker-compose.yml'
+              - 'infra/postgres/mlflow-db-init.sh'
             olist:
               - 'data/olist/**'
             kb:

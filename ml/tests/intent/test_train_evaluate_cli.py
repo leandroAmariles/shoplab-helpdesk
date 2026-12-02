@@ -35,6 +35,7 @@ def test_train_and_evaluate_cli_lifecycle(tmp_path: Path, synthetic_dataset_path
         "2",
         "--variant",
         VARIANT_TFIDF_LOGREG,
+        "--no-tracking",
     ]
 
     ret_train = train_main(train_args)
@@ -91,6 +92,7 @@ def test_evaluate_cli_fails_when_target_not_met(tmp_path: Path, synthetic_datase
             "2",
             "--variant",
             VARIANT_TFIDF_LOGREG,
+            "--no-tracking",
         ]
     )
 
@@ -114,7 +116,7 @@ def test_evaluate_cli_fails_when_target_not_met(tmp_path: Path, synthetic_datase
 
 def test_cli_exit_code_2_on_missing_file_or_invalid_args(tmp_path: Path) -> None:
     missing = tmp_path / "non_existent.jsonl"
-    assert train_main(["--dataset", str(missing)]) == 2
+    assert train_main(["--dataset", str(missing), "--no-tracking"]) == 2
     assert evaluate_main(["--dataset", str(missing)]) == 2
 
 
@@ -169,6 +171,7 @@ def test_train_cli_detects_data_leakage(tmp_path: Path, synthetic_examples: list
             str(tmp_path / "dummy.json"),
             "--embeddings-cache",
             str(tmp_path / "cache.npz"),
+            "--no-tracking",
         ]
     )
     # Must exit with code 1 due to DataLeakageError
@@ -196,6 +199,7 @@ def test_train_determinism_two_runs(tmp_path: Path, synthetic_dataset_path: Path
             "2",
             "--variant",
             VARIANT_TFIDF_LOGREG,
+            "--no-tracking",
         ]
     )
     assert ret1 == 0
@@ -218,6 +222,7 @@ def test_train_determinism_two_runs(tmp_path: Path, synthetic_dataset_path: Path
             "2",
             "--variant",
             VARIANT_TFIDF_LOGREG,
+            "--no-tracking",
         ]
     )
     assert ret2 == 0

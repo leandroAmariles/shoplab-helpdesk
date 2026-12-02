@@ -20,7 +20,12 @@ from intent.constants import (
     SPLIT_TEST,
     SPLIT_TRAIN,
 )
-from intent.data import compute_file_sha256, load_intents_jsonl, validate_dataset_integrity
+from intent.data import (
+    compute_dataset_sha256,
+    compute_file_sha256,
+    load_intents_jsonl,
+    validate_dataset_integrity,
+)
 from intent.errors import ClassifierConfigurationError, DataIntegrityError
 from intent.metrics import evaluate_predictions
 
@@ -99,7 +104,7 @@ def run_evaluation(
         target_f1_macro=min_f1_macro,
         artifact_path=str(artifact_path).replace("\\", "/"),
         artifact_sha256=compute_file_sha256(artifact_path),
-        dataset_sha256=compute_file_sha256(dataset_path),
+        dataset_sha256=compute_dataset_sha256(dataset_path),
         latency_ms_total=latency_ms,
     )
 

@@ -3,7 +3,7 @@
 import time
 from collections import Counter
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +12,7 @@ from sklearn.base import clone
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.dummy import DummyClassifier
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import accuracy_score, f1_score
+from sklearn.metrics import accuracy_score, confusion_matrix, f1_score, precision_recall_fscore_support
 from sklearn.model_selection import GridSearchCV, StratifiedGroupKFold, StratifiedKFold
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import Normalizer
@@ -70,6 +70,15 @@ class VariantComparisonEntry:
 
 
 @dataclass(frozen=True)
+class VariantValDetails:
+    """Extra detail of one variant on val, for experiment tracking (LAB-119). Rows of the matrix are real labels."""
+
+    per_class: dict[str, dict[str, float]]
+    confusion_matrix: list[list[int]]
+    param_grid: dict[str, list[Any]]
+
+
+@dataclass(frozen=True)
 class VariantSelectionResult:
     """Complete outcome of comparing all variants and fitting the final winning pipeline."""
 
@@ -79,6 +88,7 @@ class VariantSelectionResult:
     majority_label: str
     variants: tuple[VariantComparisonEntry, ...]
     final_pipeline: Pipeline
+    val_details: dict[str, VariantValDetails] = field(default_factory=dict)
 
     @property
     def entries(self) -> dict[str, VariantComparisonEntry]:
@@ -250,7 +260,8 @@ def _evaluate_variant_on_val(
     val_examples: Sequence[Example],
     *,
     requires_external_service: bool,
-) -> VariantComparisonEntry:
+    param_grid: dict[str, list[Any]],
+) -> tuple[VariantComparisonEntry, VariantValDetails]:
     assert_no_test_examples(val_examples)
     x_val = [ex.text for ex in val_examples]
     y_val = [ex.label for ex in val_examples]
@@ -265,7 +276,18 @@ def _evaluate_variant_on_val(
     val_acc = float(accuracy_score(y_val, y_pred))
     cal = compute_calibration_metrics(y_val, y_pred, aligned_proba, CANONICAL_LABELS)
 
-    return VariantComparisonEntry(
+    labels = list(CANONICAL_LABELS)
+    precision, recall, _, _ = precision_recall_fscore_support(y_val, y_pred, labels=labels, zero_division=0)
+    details = VariantValDetails(
+        per_class={
+            label: {"precision": round(float(p), 6), "recall": round(float(r), 6)}
+            for label, p, r in zip(labels, precision, recall, strict=True)
+        },
+        confusion_matrix=confusion_matrix(y_val, y_pred, labels=labels).tolist(),
+        param_grid=param_grid,
+    )
+
+    entry = VariantComparisonEntry(
         variant=variant_name,
         best_params=best_params,
         cv_f1_macro_mean=round(cv_mean, 6),
@@ -278,6 +300,7 @@ def _evaluate_variant_on_val(
         val_latency_ms_per_msg=round(elapsed_ms / max(1, len(x_val)), 4),
         requires_external_service=requires_external_service,
     )
+    return entry, details
 
 
 def _select_winner(
@@ -352,7 +375,7 @@ def compare_and_select_variants(
             )
         )
     dummy_pipe.fit(x_train, y_train)
-    dummy_entry = _evaluate_variant_on_val(
+    dummy_entry, dummy_details = _evaluate_variant_on_val(
         VARIANT_DUMMY,
         dummy_pipe,
         {},
@@ -360,6 +383,7 @@ def compare_and_select_variants(
         float(np.std(dummy_fold_scores)),
         val_examples,
         requires_external_service=False,
+        param_grid={},
     )
 
     # 2. TF-IDF + LogisticRegression
@@ -376,7 +400,7 @@ def compare_and_select_variants(
         seed=seed,
         cv_folds=cv_folds,
     )
-    logreg_entry = _evaluate_variant_on_val(
+    logreg_entry, logreg_details = _evaluate_variant_on_val(
         VARIANT_TFIDF_LOGREG,
         logreg_search.best_estimator,
         logreg_search.best_params,
@@ -384,6 +408,7 @@ def compare_and_select_variants(
         logreg_search.cv_f1_macro_std,
         val_examples,
         requires_external_service=False,
+        param_grid=logreg_grid,
     )
 
     # 3. TF-IDF + Calibrated LinearSVC
@@ -400,7 +425,7 @@ def compare_and_select_variants(
         seed=seed,
         cv_folds=cv_folds,
     )
-    svc_entry = _evaluate_variant_on_val(
+    svc_entry, svc_details = _evaluate_variant_on_val(
         VARIANT_TFIDF_LINEARSVC,
         svc_search.best_estimator,
         svc_search.best_params,
@@ -408,6 +433,7 @@ def compare_and_select_variants(
         svc_search.cv_f1_macro_std,
         val_examples,
         requires_external_service=False,
+        param_grid=svc_grid,
     )
 
     # 4. Retrieval Embeddings + LogisticRegression
@@ -427,7 +453,7 @@ def compare_and_select_variants(
         seed=seed,
         cv_folds=cv_folds,
     )
-    emb_entry = _evaluate_variant_on_val(
+    emb_entry, emb_details = _evaluate_variant_on_val(
         VARIANT_EMBEDDING_LOGREG,
         emb_search.best_estimator,
         emb_search.best_params,
@@ -435,6 +461,7 @@ def compare_and_select_variants(
         emb_search.cv_f1_macro_std,
         val_examples,
         requires_external_service=True,
+        param_grid=emb_grid,
     )
 
     entries_by_name = {
@@ -466,4 +493,10 @@ def compare_and_select_variants(
         majority_label=majority_class_label(train_examples),
         variants=tuple(entries_by_name[name] for name in VARIANT_NAMES),
         final_pipeline=final_pipeline,
+        val_details={
+            VARIANT_DUMMY: dummy_details,
+            VARIANT_TFIDF_LOGREG: logreg_details,
+            VARIANT_TFIDF_LINEARSVC: svc_details,
+            VARIANT_EMBEDDING_LOGREG: emb_details,
+        },
     )
