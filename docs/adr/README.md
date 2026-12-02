@@ -45,6 +45,7 @@ archivo Markdown que explica su contexto, lo que se decidió y sus consecuencias
 | 0036 | [MLflow para experimentos y registro de modelos](0036-mlflow-experimentos-y-registro-de-modelos.md) | aceptado |
 | 0038 | [Búsqueda híbrida con texto completo de PostgreSQL y fusión RRF](0038-busqueda-hibrida-tsvector-rrf.md) | aceptado |
 
+
 La tabla se actualiza a mano en la misma PR que añade o cambia un ADR. La plantilla
 ([`0000-plantilla.md`](0000-plantilla.md)) no es una decisión y no figura en el índice.
 
