@@ -307,7 +307,7 @@ y clasificar un mensaje en español y otro en portugués.
   conjunto** de nombres de métricas, su nombre de ejecución es el de la variante, comparten commit y hash con la padre,
   llevan `shoplab.requires_external_service`, y `embedding_logreg` además `shoplab.embedding_model_name`. Corregir
   `ml/src/intent/tracking/mlflow_adapter.py` si algo falta
-- [ ] T048 [US5] Validación manual en la interfaz: vista de comparación de las cuatro variantes y filtro por
+- [X] T048 [US5] Validación manual en la interfaz: vista de comparación de las cuatro variantes y filtro por
   `shoplab.dataset_sha256` y `shoplab.git_commit`; anotar en `validation.md` la consulta de filtro usada y que
   `embedding_logreg` se identifica como `bge-m3-deterministic-projection`
 
