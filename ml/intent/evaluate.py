@@ -16,6 +16,8 @@ _mod = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_mod)
 
 main = _mod.main
+# From ml/ this wrapper is what `import intent.evaluate` finds: promotion (LAB-119) needs the evaluation itself.
+run_evaluation = _mod.run_evaluation
 
 if __name__ == "__main__":
     sys.exit(main())

@@ -7,7 +7,7 @@ import pytest
 
 from intent.data import (
     assert_no_test_examples,
-    compute_file_sha256,
+    compute_dataset_sha256,
     is_dataset_human_reviewed,
     load_split_dataset,
 )
@@ -30,7 +30,7 @@ def test_load_split_dataset_separates_train_val_test_and_computes_sha256(
     assert all(ex.split == "train" for ex in dataset.train)
     assert all(ex.split == "val" for ex in dataset.val)
     assert all(ex.split == "test" for ex in dataset.test)
-    assert dataset.dataset_sha256 == compute_file_sha256(synthetic_dataset_path)
+    assert dataset.dataset_sha256 == compute_dataset_sha256(synthetic_dataset_path)
     assert len(dataset.dataset_sha256) == 64
     assert dataset.human_reviewed is False
 
@@ -85,3 +85,20 @@ def test_assert_no_test_examples_rejects_any_test_split_item(synthetic_examples:
 
     with pytest.raises(DataLeakageError, match="test"):
         assert_no_test_examples(synthetic_examples)
+
+
+def test_dataset_sha256_ignores_line_endings_and_detects_content_changes(tmp_path: Path) -> None:
+    lf = tmp_path / "lf.jsonl"
+    crlf = tmp_path / "crlf.jsonl"
+    changed = tmp_path / "changed.jsonl"
+    lf.write_bytes(b'{"id": "I1", "text": "hola"}\n{"id": "I2", "text": "oi"}\n')
+    crlf.write_bytes(lf.read_bytes().replace(b"\n", b"\r\n"))
+    changed.write_bytes(lf.read_bytes().replace(b"hola", b"holo"))
+
+    assert compute_dataset_sha256(lf) == compute_dataset_sha256(crlf)
+    assert compute_dataset_sha256(lf) != compute_dataset_sha256(changed)
+
+
+def test_dataset_sha256_missing_file_raises_configuration_error(tmp_path: Path) -> None:
+    with pytest.raises(ClassifierConfigurationError):
+        compute_dataset_sha256(tmp_path / "missing.jsonl")

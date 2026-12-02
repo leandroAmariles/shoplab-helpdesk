@@ -1,8 +1,10 @@
 """Command-line training script and variant comparison orchestrator (LAB-118)."""
 
 import argparse
+import os
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from dataclasses import asdict
 from pathlib import Path
 
 from intent.artifacts import (
@@ -13,27 +15,43 @@ from intent.artifacts import (
     write_train_metadata,
 )
 from intent.constants import (
+    ALIAS_CHALLENGER,
     CV_FOLDS,
     DEFAULT_ARTIFACT_PATH,
     DEFAULT_DATASET_PATH,
     DEFAULT_EMBEDDINGS_CACHE_PATH,
     DEFAULT_METADATA_OUT_PATH,
     DEFAULT_SEED,
+    DEFAULT_TRACKING_URI,
+    REGISTERED_MODEL_NAME,
+    REPO_ROOT,
     SPLIT_TEST,
     SPLIT_TRAIN,
     SPLIT_VAL,
+    TRACKING_URI_ENV,
     VARIANT_AUTO,
+    VARIANT_EMBEDDING_LOGREG,
     VARIANT_NAMES,
 )
-from intent.data import compute_file_sha256, load_intents_jsonl, validate_dataset_integrity
-from intent.embeddings import build_deterministic_embeddings_cache
+from intent.data import compute_dataset_sha256, load_intents_jsonl, validate_dataset_integrity
+from intent.embeddings import build_deterministic_embeddings_cache, load_embeddings_cache
 from intent.errors import (
     ClassifierConfigurationError,
     DataIntegrityError,
     DataLeakageError,
     EmbeddingUnavailableError,
+    TrackingUnavailableError,
 )
-from intent.models import compare_and_select_variants
+from intent.models import VariantSelectionResult, compare_and_select_variants
+from intent.tracking.code_version import read_code_version
+from intent.tracking.port import (
+    CodeVersion,
+    ExperimentTracker,
+    NullTracker,
+    RegistrationResult,
+    TrainingRecord,
+    VariantRecord,
+)
 
 
 def build_train_arg_parser() -> argparse.ArgumentParser:
@@ -90,7 +108,54 @@ def build_train_arg_parser() -> argparse.ArgumentParser:
         default=False,
         help="Permitir consultar el servicio gateway de embeddings si no se encuentran en la caché local.",
     )
+    parser.add_argument(
+        "--tracking-uri",
+        default=None,
+        help=f"Servidor MLflow (por defecto: ${TRACKING_URI_ENV} o {DEFAULT_TRACKING_URI}).",
+    )
+    parser.add_argument(
+        "--no-tracking",
+        action="store_true",
+        default=False,
+        help="Entrenar sin registrar la ejecución en MLflow.",
+    )
     return parser
+
+
+def _build_training_record(
+    selection: VariantSelectionResult,
+    metadata: dict,
+    *,
+    code_version: CodeVersion,
+    embeddings_cache_path: Path,
+    artifact_path: Path,
+) -> TrainingRecord:
+    embedding_model_name = load_embeddings_cache(embeddings_cache_path).model_name
+    variants = []
+    for entry in selection.variants:
+        details = selection.val_details[entry.variant]
+        variants.append(
+            VariantRecord(
+                **asdict(entry),
+                per_class_val=details.per_class,
+                confusion_matrix_val=details.confusion_matrix,
+                param_grid=details.param_grid,
+                embedding_model_name=embedding_model_name if entry.variant == VARIANT_EMBEDDING_LOGREG else None,
+            )
+        )
+    return TrainingRecord(
+        seed=metadata["seed"],
+        cv_folds=metadata["cv_folds"],
+        dataset_sha256=metadata["dataset_sha256"],
+        code_version=code_version,
+        split_counts=metadata["split_counts"],
+        selected_variant=selection.selected_variant,
+        selection_reason=selection.selection_reason,
+        variants=tuple(variants),
+        artifact_path=artifact_path,
+        artifact_sha256=metadata["artifact_sha256"],
+        metadata=metadata,
+    )
 
 
 def run_training(
@@ -103,11 +168,63 @@ def run_training(
     cv_folds: int = CV_FOLDS,
     variant: str = VARIANT_AUTO,
     allow_remote_embeddings: bool = False,
+    tracker: ExperimentTracker | None = None,
+    on_registered: Callable[[RegistrationResult], None] | None = None,
 ) -> dict:
-    """Orchestrate training, variant comparison, serialization, and metadata generation."""
+    """Orchestrate training, variant comparison, serialization, and metadata generation.
+
+    The training is recorded through ``tracker`` (LAB-119); by default nothing is recorded.
+    """
     if not dataset_path.exists():
         raise FileNotFoundError(f"No se encontró el dataset en {dataset_path}.")
 
+    tracker = tracker or NullTracker()
+    # Identity of data and code is read before this run writes any file.
+    dataset_sha256 = compute_dataset_sha256(dataset_path)
+    code_version = read_code_version(REPO_ROOT)
+    tracker.start(seed=seed, dataset_sha256=dataset_sha256, code_version=code_version)
+    try:
+        selection, metadata = _train(
+            dataset_path=dataset_path,
+            dataset_sha256=dataset_sha256,
+            embeddings_cache_path=embeddings_cache_path,
+            artifact_path=artifact_path,
+            metadata_out_path=metadata_out_path,
+            seed=seed,
+            cv_folds=cv_folds,
+            variant=variant,
+            allow_remote_embeddings=allow_remote_embeddings,
+        )
+        result = tracker.record(
+            _build_training_record(
+                selection,
+                metadata,
+                code_version=code_version,
+                embeddings_cache_path=embeddings_cache_path,
+                artifact_path=artifact_path,
+            )
+        )
+    except BaseException as exc:
+        # Also on Ctrl+C, so that no run is left as running.
+        tracker.fail(f"{type(exc).__name__}: {exc}")
+        raise
+    if on_registered is not None:
+        on_registered(result)
+    return metadata
+
+
+def _train(
+    *,
+    dataset_path: Path,
+    dataset_sha256: str,
+    embeddings_cache_path: Path,
+    artifact_path: Path,
+    metadata_out_path: Path,
+    seed: int,
+    cv_folds: int,
+    variant: str,
+    allow_remote_embeddings: bool,
+) -> tuple[VariantSelectionResult, dict]:
     examples = load_intents_jsonl(dataset_path)
     validate_dataset_integrity(examples)
 
@@ -147,7 +264,7 @@ def run_training(
         "schema_version": "1.0",
         "seed": seed,
         "dataset_path": str(dataset_path).replace("\\", "/"),
-        "dataset_sha256": compute_file_sha256(dataset_path),
+        "dataset_sha256": dataset_sha256,
         "split_counts": {
             "train": len(train_examples),
             "val": len(val_examples),
@@ -164,7 +281,32 @@ def run_training(
     }
 
     write_train_metadata(metadata, metadata_out_path)
-    return metadata
+    return selection, metadata
+
+
+def _build_tracker(args: argparse.Namespace) -> ExperimentTracker:
+    if args.no_tracking:
+        print("Aviso: entrenamiento sin registrar en MLflow (--no-tracking).", file=sys.stderr)
+        return NullTracker()
+    # Imported here: without tracking there is no reason to load mlflow.
+    from intent.tracking.mlflow_adapter import MlflowExperimentTracker, preflight
+
+    tracking_uri = args.tracking_uri or os.environ.get(TRACKING_URI_ENV) or DEFAULT_TRACKING_URI
+    try:
+        preflight(tracking_uri)
+    except TrackingUnavailableError as exc:
+        raise TrackingUnavailableError(f"{exc} También puedes entrenar sin registrar con --no-tracking.") from exc
+    return MlflowExperimentTracker(tracking_uri)
+
+
+def _print_registration(result: RegistrationResult) -> None:
+    if result.version is None:
+        print(f"\n{result.note}")
+        return
+    print(
+        f"\nModelo registrado: {REGISTERED_MODEL_NAME} versión {result.version} (alias {ALIAS_CHALLENGER}).\n"
+        "Para decidir si pasa a champion: uv run python -m intent promote"
+    )
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -172,6 +314,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_train_arg_parser()
     try:
         args = parser.parse_args(argv)
+        registrations: list[RegistrationResult] = []
         metadata = run_training(
             dataset_path=args.dataset,
             embeddings_cache_path=args.embeddings_cache,
@@ -181,9 +324,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             cv_folds=args.cv_folds,
             variant=args.variant,
             allow_remote_embeddings=args.allow_remote_embeddings,
+            tracker=_build_tracker(args),
+            on_registered=registrations.append,
         )
         print(render_train_markdown(metadata))
+        if not args.no_tracking:
+            _print_registration(registrations[0])
         return 0
+    except TrackingUnavailableError as exc:
+        print(f"Error de seguimiento: {exc}", file=sys.stderr)
+        return 3
     except (DataLeakageError, DataIntegrityError) as exc:
         print(f"Error de integridad/fuga de datos: {exc}", file=sys.stderr)
         return 1

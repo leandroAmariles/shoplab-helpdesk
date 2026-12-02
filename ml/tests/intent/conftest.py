@@ -1,11 +1,53 @@
-"""Shared test fixtures for the intent classifier package (LAB-118)."""
+"""Shared test fixtures for the intent classifier package (LAB-118, LAB-119).
 
+The MLflow fixtures use a temporary SQLite store: no server and no containers.
+"""
+
+import os
+import shutil
 from pathlib import Path
 
 import pytest
 
-from intent.constants import CANONICAL_LABELS
+from intent.constants import CANONICAL_LABELS, EXPERIMENT_NAME, TRACKING_URI_ENV
 from intent_dataset.dataset import Example, dump_examples
+
+# Before mlflow is first imported: no telemetry, no hints, no run URLs (their emoji break a cp1252 console).
+os.environ.setdefault("MLFLOW_DISABLE_TELEMETRY", "true")
+os.environ.setdefault("MLFLOW_DISABLE_AGENT_HINT", "1")
+os.environ.setdefault("MLFLOW_SUPPRESS_PRINTING_URL_TO_STDOUT", "true")
+os.environ.setdefault("GIT_PYTHON_REFRESH", "quiet")
+
+
+def _sqlite_uri(path: Path) -> str:
+    return f"sqlite:///{path.as_posix()}"
+
+
+@pytest.fixture(scope="session")
+def _mlflow_template_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Run MLflow's migrations once; every test copies the result."""
+    from mlflow import MlflowClient
+
+    database = tmp_path_factory.mktemp("mlflow-template") / "mlflow.db"
+    MlflowClient(_sqlite_uri(database)).search_experiments()
+    return database
+
+
+@pytest.fixture
+def tracking_uri(_mlflow_template_db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    import mlflow
+
+    database = tmp_path / "mlflow.db"
+    shutil.copy(_mlflow_template_db, database)
+    uri = _sqlite_uri(database)
+    monkeypatch.setenv(TRACKING_URI_ENV, uri)
+    monkeypatch.chdir(tmp_path)
+    artifacts = (tmp_path / "artifacts").as_uri()
+    mlflow.MlflowClient(uri).create_experiment(EXPERIMENT_NAME, artifact_location=artifacts)
+    previous = mlflow.get_tracking_uri()
+    mlflow.set_tracking_uri(uri)
+    yield uri
+    mlflow.set_tracking_uri(previous)
 
 _TEMPLATES: dict[str, tuple[tuple[str, str], ...]] = {
     "politica": (
