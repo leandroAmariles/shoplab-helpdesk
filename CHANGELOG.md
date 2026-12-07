@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.36.1](https://github.com/leandroAmariles/shoplab-helpdesk/compare/v0.36.0...v0.36.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **repo:** [LAB-143] ignore private key files in the versioned gitignore ([#218](https://github.com/leandroAmariles/shoplab-helpdesk/issues/218)) ([b330067](https://github.com/leandroAmariles/shoplab-helpdesk/commit/b330067f516741634402fab68c2aac9112aafd06))
+
 ## [0.36.0](https://github.com/leandroAmariles/shoplab-helpdesk/compare/v0.35.0...v0.36.0) (2026-12-07)
 
 
