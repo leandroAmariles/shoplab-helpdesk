@@ -11,7 +11,12 @@
 
 Con `1.0.0` en el manifiesto y sin tags, release-please 17.6.0 lo toma como ya publicado y propone la siguiente
 (`manifest.js`, "backfill latest release tags from manifest"). Con `0.0.0` no lo rellena y la primera es `1.0.0`
-(`initialReleaseVersion`). `ml-service` conserva `0.1.0`: su primera release será la siguiente a esa.
+(`initialReleaseVersion`).
+
+**Corrección:** eso solo vale para `frontend` (tipo `node`). El tipo `python` empieza en `0.1.0` e ignora
+`initial-version`, así que `ingest` y `eval` necesitan un commit en `main` con el pie `Release-As: 1.0.0`.
+
+`ml-service` conserva `0.1.0`: su primera release será la siguiente a esa.
 
 ## Cambios
 
