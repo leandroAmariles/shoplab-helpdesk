@@ -56,3 +56,19 @@ def test_database_init_runs_once_and_server_waits_for_it(tmp_path: Path) -> None
     depends = services["mlflow"]["depends_on"]
     assert depends["mlflow-db-init"]["condition"] == "service_completed_successfully"
     assert depends["mlflow-minio"]["condition"] == "service_healthy"
+
+
+def test_inference_service_is_optional_too(tmp_path: Path) -> None:
+    assert "ml-service" not in _services(tmp_path)
+
+
+def test_inference_service_is_published_on_loopback_next_to_the_registry(tmp_path: Path) -> None:
+    service = _services(tmp_path, "mlops")["ml-service"]
+
+    ports = [(p.get("host_ip"), str(p["published"]), p["target"]) for p in service["ports"]]
+    assert ports == [("127.0.0.1", "8086", 8000)]
+    assert service["environment"]["MLFLOW_TRACKING_URI"] == "http://mlflow:5000"
+    assert service["depends_on"]["mlflow"]["condition"] == "service_healthy"
+    assert "models" not in (service.get("networks") or {})
+    # Liveness, not readiness: without a champion the container is healthy and keeps retrying.
+    assert "/health/live" in " ".join(service["healthcheck"]["test"])
