@@ -23,4 +23,5 @@ La versión `1.0.0` se deduce del código de release-please; hay que confirmarla
 - Tras `shoplab-ingest#6` y `shoplab-eval#10`, `shoplab-ingest#5` y `shoplab-eval#9` proponen `1.0.0`, en verde.
 - `uv.lock` conserva la versión anterior; CI y `Dockerfile` usan `uv sync --frozen` y la imagen de `ingest` se
   construyó en local desde la rama de release.
-- Sin fusionar: `shoplab-ingest#5`, `shoplab-eval#9` y `shoplab-ml-service#5`.
+- Fusionados después `shoplab-ingest#5`, `shoplab-eval#9` y `shoplab-ml-service#5`: `ingest` y `eval` v1.0.0,
+  `ml-service` v0.2.0; la imagen `v1.0.0` de `ingest` se publicó por el tag (run 47919926939).

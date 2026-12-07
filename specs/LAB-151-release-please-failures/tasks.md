@@ -12,6 +12,6 @@ Worktrees hermanos: `../shoplab-{frontend,ingest,eval,ml-service}-LAB-151`.
 - [X] T008 Commits, push y PR: `shoplab-frontend#10`, `shoplab-ingest#4`, `shoplab-eval#8` y `shoplab-ml-service#4`
 - [X] T009 **Con confirmación**: fusionar y comprobar `Release Please` y los PR de release
 - [X] T009b Imponer `1.0.0` con `Release-As`: `shoplab-ingest#6` y `shoplab-eval#10`
-- [ ] T010 Revisar versión y changelog de cada PR de release antes de fusionarlo (FR-004)
+- [X] T010 Revisar versión y changelog de cada PR de release antes de fusionarlo (FR-004)
 - [X] T011 **Con confirmación**: fusionar la primera release y comprobar tag, GitHub Release y publicación
-- [ ] T012 Cerrar LAB-151 en Jira
+- [X] T012 Cerrar LAB-151 en Jira
