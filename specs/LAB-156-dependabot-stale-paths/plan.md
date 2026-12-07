@@ -15,7 +15,7 @@
 | `docker` `/ingest` | `ingest`: se añade, sin saltos de versión mayor o menor de `python` |
 | `pip` `/eval` | `eval`: ya existía; no tiene Dockerfile |
 | `docker` `/infra` | Sin equivalente: no hay Dockerfile; las imágenes están en compose, que sigue vigilado |
-| Registro npm privado | No se traslada: requiere un secreto de Dependabot que hoy no existe |
+| Registro npm privado | No se traslada: `frontend` excluye `shoplab-contracts`, que se actualiza a mano |
 
 ## Fuera de alcance
 
