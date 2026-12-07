@@ -1,44 +1,8 @@
 version: 2
 
-registries:
-  github-npm:
-    type: npm-registry
-    url: https://npm.pkg.github.com
-    token: ${{ secrets.DEPENDABOT_PACKAGES_TOKEN }}
-
+# Declare only folders that exist here and hold files of that ecosystem: a missing one fails every week (LAB-156).
+# frontend, ingest and eval are watched in their own repositories.
 updates:
-  - package-ecosystem: npm
-    directory: /frontend
-    registries:
-      - github-npm
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-    commit-message:
-      prefix: "chore(deps)"
-    # @angular/* packages pin each other with exact peer dependencies; separate PRs fail `npm ci` with ERESOLVE.
-    groups:
-      angular:
-        patterns:
-          - "@angular/*"
-
-  # pip reads pyproject.toml but does not update uv.lock; Trivy still scans uv.lock.
-  - package-ecosystem: pip
-    directory: /ingest
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-    commit-message:
-      prefix: "chore(deps)"
-
-  - package-ecosystem: pip
-    directory: /eval
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-    commit-message:
-      prefix: "chore(deps)"
-
   - package-ecosystem: github-actions
     directory: /
     schedule:
@@ -52,38 +16,6 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "docker/build-push-action"
         update-types: ["version-update:semver-major"]
-
-  - package-ecosystem: docker
-    directory: /frontend
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-    commit-message:
-      prefix: "chore(deps)"
-    # Node major bumps (22 -> 25) follow the version used in ci.yml, not Dependabot.
-    ignore:
-      - dependency-name: "node"
-        update-types: ["version-update:semver-major"]
-
-  - package-ecosystem: docker
-    directory: /ingest
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-    commit-message:
-      prefix: "chore(deps)"
-    # The Python version follows requires-python in ingest/pyproject.toml, not Dependabot.
-    ignore:
-      - dependency-name: "python"
-        update-types: ["version-update:semver-major", "version-update:semver-minor"]
-
-  - package-ecosystem: docker
-    directory: /infra
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-    commit-message:
-      prefix: "chore(deps)"
 
   # Current images (pgvector, ollama) live in the compose files.
   - package-ecosystem: docker-compose
