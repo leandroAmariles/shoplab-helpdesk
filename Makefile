@@ -27,6 +27,7 @@ help: ## Muestra la ayuda de comandos disponibles
 	@echo "  down       Cierra los tuneles y detiene el cluster y Compose, sin borrar volumenes"
 	@echo "  status       Muestra el estado de los servicios de Compose"
 	@echo "  test-e2e     Ejecuta las pruebas integradas de extremo a extremo (requiere up-all)"
+	@echo "  check-images Compara las versiones de Compose con las que declara dev"
 	@echo ""
 	@echo "Variables configurables:"
 	@echo "  GIT_BASE_URL (por defecto: https://github.com/leandroAmariles)"
@@ -86,6 +87,12 @@ down: ## Cierra los túneles, detiene el clúster y retira los contenedores de C
 .PHONY: status
 status: ## Muestra el estado de los contenedores
 	$(COMPOSE) ps
+
+# Necesita shoplab-infra al lado y al día (git pull): compara con lo que declara, no con el clúster (LAB-157).
+PYTHON ?= python3
+.PHONY: check-images
+check-images: ## Compara las versiones de Compose con las de dev
+	@$(PYTHON) scripts/check_compose_images.py --infra $(INFRA_DIR)
 
 .PHONY: test-e2e
 test-e2e: ## Ejecuta la verificacion de salud e integracion E2E

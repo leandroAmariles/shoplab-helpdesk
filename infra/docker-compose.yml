@@ -210,7 +210,7 @@ services:
   # Base de conocimiento en su propio servicio (LAB-129): el gateway le envia /api/documents y /api/knowledge, y el
   # chat-service la consulta aqui. El 8082 del host es solo para depurar.
   retrieval-service:
-    image: ${RETRIEVAL_IMAGE:-ghcr.io/leandroamariles/retrieval-service:v0.2.0}
+    image: ${RETRIEVAL_IMAGE:-ghcr.io/leandroamariles/retrieval-service:v0.5.1}
     environment:
       POSTGRES_URL: jdbc:postgresql://postgres:5432/retrieval
       POSTGRES_USER: retrieval
@@ -225,6 +225,9 @@ services:
       - "${RETRIEVAL_PORT:-8082}:8080"
     depends_on:
       retrieval-db-init:
+        condition: service_completed_successfully
+      # The gateway keys must exist before the first call; `up --wait` also needs this to accept that it ends (LAB-157).
+      litellm-bootstrap:
         condition: service_completed_successfully
       litellm:
         condition: service_healthy
@@ -275,7 +278,7 @@ services:
   # Orquestador conversacional en su propio servicio (LAB-59): SSE chat, citas RAG, memoria, feedback, prompts y trazas.
   # El 8083 del host es solo para depurar.
   chat-service:
-    image: ${CHAT_IMAGE:-ghcr.io/leandroamariles/chat-service:v0.1.0}
+    image: ${CHAT_IMAGE:-ghcr.io/leandroamariles/chat-service:v0.4.1}
     environment:
       POSTGRES_URL: jdbc:postgresql://postgres:5432/chat
       POSTGRES_USER: chat
@@ -296,6 +299,8 @@ services:
       - "${CHAT_PORT:-8083}:8080"
     depends_on:
       chat-db-init:
+        condition: service_completed_successfully
+      litellm-bootstrap:
         condition: service_completed_successfully
       litellm:
         condition: service_healthy
