@@ -98,6 +98,14 @@ Sin clúster, `make up-all` arranca todos los servicios con imágenes preconstru
 cp infra/.env.example infra/.env
 make up-all
 ```
+
+Las imágenes de ShopLab usan las versiones que `shoplab-infra` declara para dev. `make check-images` lo comprueba (en
+Windows, `make check-images PYTHON=python`), y el workflow `compose-images` lo hace a diario. Si tu `infra/.env` define
+una variable `*_IMAGE`, manda tu valor.
+
+Las imágenes de ShopLab usan las versiones que `shoplab-infra` declara para dev. `make check-images` lo comprueba (en
+Windows, `make check-images PYTHON=python`), y el workflow `compose-images` lo hace a diario. Si tu `infra/.env` define
+una variable `*_IMAGE`, manda tu valor.
 Esto levanta PostgreSQL, LiteLLM, Ollama, los servicios, Gateway, Frontend e Ingest en sus puertos canónicos:
 - **Frontend (Angular)**: [http://localhost:4200](http://localhost:4200)
 - **API (por el gateway, LAB-107)**: `http://localhost:8080/api/...`; salud en [http://localhost:8080/actuator/health](http://localhost:8080/actuator/health)

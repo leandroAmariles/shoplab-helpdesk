@@ -1,0 +1,43 @@
+name: compose-images
+
+# Compose must run the versions that shoplab-infra declares for dev (LAB-157). It is not part of ci-gate: dev changes
+# in the other repository, and that must not block unrelated pull requests. The daily run is what notices it.
+on:
+  pull_request:
+    paths:
+      - infra/docker-compose.yml
+      - infra/.env.example
+      - scripts/check_compose_images.py
+      - scripts/tests/**
+      - .github/workflows/compose-images.yml
+  push:
+    branches: [main]
+    paths:
+      - infra/docker-compose.yml
+      - infra/.env.example
+      - scripts/check_compose_images.py
+      - scripts/tests/**
+      - .github/workflows/compose-images.yml
+  schedule:
+    - cron: '17 11 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compose-images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test the check
+        run: python3 -m unittest discover -s scripts/tests -v
+      - name: Get the declared dev versions
+        uses: actions/checkout@v7
+        with:
+          repository: leandroAmariles/shoplab-infra
+          path: shoplab-infra
+          persist-credentials: false
+      - name: Compare Compose with dev
+        run: python3 scripts/check_compose_images.py --infra shoplab-infra

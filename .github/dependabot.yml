@@ -30,3 +30,5 @@ updates:
     ignore:
       - dependency-name: "postgres"
         update-types: ["version-update:semver-major"]
+      # Our own images follow what shoplab-infra declares for dev, not the latest release (LAB-157).
+      - dependency-name: "leandroamariles/*"
