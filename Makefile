@@ -3,7 +3,7 @@
 
 GIT_BASE_URL ?= https://github.com/leandroAmariles
 INFRA_DIR ?= ../shoplab-infra
-REPOS = shoplab-gateway shoplab-chat-service shoplab-retrieval-service shoplab-catalog-service shoplab-frontend shoplab-ingest shoplab-eval shoplab-contracts shoplab-ci shoplab-infra
+REPOS = shoplab-gateway shoplab-chat-service shoplab-retrieval-service shoplab-catalog-service shoplab-frontend shoplab-ingest shoplab-eval shoplab-contracts shoplab-ci shoplab-infra shoplab-ml-service
 
 # El clúster de dev (shoplab-infra) llega a Ollama por 172.17.0.1:11434: por eso el puerto se publica siempre desde aquí.
 # La GPU NVIDIA se detecta preguntando a Docker (un make de 32 bits en Windows no ve nvidia-smi); `GPU=0` la desactiva.
@@ -23,6 +23,7 @@ help: ## Muestra la ayuda de comandos disponibles
 	@echo "  deps         Solo las dependencias del cluster en Docker: PostgreSQL y Ollama"
 	@echo "  up-all       Levanta todo el sistema con Compose, sin cluster"
 	@echo "  mlops        Levanta MLflow (experimentos y registro de modelos) en http://localhost:5001"
+	@echo "  ml-service   Levanta la inferencia de intencion en http://localhost:8086 (y MLflow)"
 	@echo "  down       Cierra los tuneles y detiene el cluster y Compose, sin borrar volumenes"
 	@echo "  status       Muestra el estado de los servicios de Compose"
 	@echo "  test-e2e     Ejecuta las pruebas integradas de extremo a extremo (requiere up-all)"
@@ -70,6 +71,11 @@ up-all: ## Levanta todo el sistema con Docker Compose, sin clúster
 .PHONY: mlops
 mlops: ## Levanta MLflow en http://localhost:5001
 	$(COMPOSE) --profile mlops up -d --wait mlflow
+
+# Inferencia de intencion (LAB-120): construye la imagen desde ../shoplab-ml-service y levanta tambien MLflow.
+.PHONY: ml-service
+ml-service: ## Levanta ml-service en http://localhost:8086
+	$(COMPOSE) --profile mlops up -d --wait --build ml-service
 
 # Sin `-v`: los volúmenes (bases, modelos y clúster) se conservan. El perfil mlops se incluye para retirar también MLflow.
 .PHONY: down

@@ -16,6 +16,8 @@
 #   mlops          MLflow (LAB-119): servidor de experimentos y registro de modelos, con sus metadatos en el esquema
 #                  `mlflow` de `postgres` y sus artefactos en `mlflow-minio`. Interfaz en http://localhost:5001 (solo
 #                  loopback). Activar: --profile mlops up -d --wait mlflow.
+#                  Incluye `ml-service` (LAB-120): inferencia del clasificador de intencion en http://localhost:8086,
+#                  construido desde el repositorio hermano shoplab-ml-service. Activar: `make ml-service`.
 #   kafka          reservado, sin servicios todavia (F4).
 # Activar un perfil reservado no produce error: `--profile <nombre>`.
 # GPU NVIDIA opcional: anadir `-f infra/docker-compose.gpu.yml`.
@@ -704,6 +706,34 @@ services:
       timeout: 5s
       retries: 10
       start_period: 90s
+    restart: unless-stopped
+
+  # Inferencia del clasificador de intencion (LAB-120). Carga `intent-classifier@champion` al arrancar.
+  ml-service:
+    image: ${ML_SERVICE_IMAGE:-shoplab-ml-service:local}
+    build:
+      context: ${ML_SERVICE_CONTEXT:-../../shoplab-ml-service}
+    profiles: [mlops]
+    environment:
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      # Credencial de POST /admin/reload. Marcador SOLO local; sin ella la recarga queda desactivada.
+      ML_SERVICE_ADMIN_TOKEN: ${ML_SERVICE_ADMIN_TOKEN:-change-me-local-only}
+    ports:
+      - "127.0.0.1:${ML_SERVICE_PORT:-8086}:8000"
+    depends_on:
+      mlflow:
+        condition: service_healthy
+    healthcheck:
+      # Vida, no disponibilidad: sin `champion` el contenedor esta sano y reintenta. `/health/ready` dice si clasifica.
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/live', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
     restart: unless-stopped
 
 volumes:
