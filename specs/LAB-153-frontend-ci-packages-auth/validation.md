@@ -1,6 +1,6 @@
 # Validación: LAB-153
 
-En local (2026-12-07, Windows, Node 22.22.3, npm 10.9.8), sin commit ni PR.
+En local (2026-12-07, Windows, Node 22.22.3, npm 10.9.8). PR: `shoplab-ci#2` y `shoplab-frontend#9`.
 
 | Comprobación | Resultado |
 |---|---|
