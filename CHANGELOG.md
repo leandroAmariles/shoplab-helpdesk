@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.36.0](https://github.com/leandroAmariles/shoplab-helpdesk/compare/v0.35.0...v0.36.0) (2026-12-07)
+
+
+### Features
+
+* **ml:** [LAB-120] run the intent inference service next to MLflow ([#216](https://github.com/leandroAmariles/shoplab-helpdesk/issues/216)) ([b868283](https://github.com/leandroAmariles/shoplab-helpdesk/commit/b868283343852c5618bc31bf43b82ca5f3fbbbbb))
+
 ## [0.35.0](https://github.com/leandroAmariles/shoplab-helpdesk/compare/v0.34.0...v0.35.0) (2026-12-02)
 
 
