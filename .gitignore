@@ -27,6 +27,10 @@ __pycache__/
 docker-compose.override.yml
 infra/docker-compose.override.yml
 
+# Claves privadas (LAB-143): nunca se versionan; un certificado publico legitimo se anade como excepcion explicita
+*.pem
+*.private-key.pem
+
 # Datos descargados (Olist, etc.)
 data/raw/
 
