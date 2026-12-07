@@ -11,6 +11,8 @@ APP_DB="${APP_DB:-shoplab}"
 export PGUSER
 
 psql -v ON_ERROR_STOP=1 -q -d "$APP_DB" -v password="$CATALOG_DB_PASSWORD" -v app_db="$APP_DB" <<'SQL'
+-- The init containers start at the same time and change the same database: only one runs at once (LAB-157).
+DO $$ BEGIN PERFORM pg_advisory_lock(hashtext('shoplab-db-init')); END $$;
 SELECT 'CREATE ROLE catalog LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'catalog')
 \gexec
 ALTER ROLE catalog LOGIN PASSWORD :'password';
