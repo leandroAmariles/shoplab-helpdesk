@@ -1,6 +1,6 @@
 # Mapa de servicios de destino
 
-Este documento define la topología oficial, las fronteras de datos y los protocolos de integración de los 8 servicios que componen el ecosistema distribuido de **ShopLab Helpdesk**, tras la decisión de extracción temprana acordada en [ADR-0031](adr/0031-extraccion-temprana-de-servicios.md) (LAB-128).
+Este documento define la topología oficial, las fronteras de datos y los protocolos de integración de los 9 servicios que componen el ecosistema distribuido de **ShopLab Helpdesk**, tras la decisión de extracción temprana acordada en [ADR-0031](adr/0031-extraccion-temprana-de-servicios.md) (LAB-128).
 
 ---
 
@@ -27,6 +27,7 @@ Este documento define la topología oficial, las fronteras de datos y los protoc
 | **`chat-service`** | `shoplab-chat-service` | `chat` | Backend conversacional | REST, Streaming SSE | Extraído en S19–S24 (de `chat`) |
 | **`retrieval-service`** | `shoplab-retrieval-service` | `retrieval` | Motor de búsqueda RAG | REST, Servidor MCP | Extraído en S19–S24 (de `retrieval`) |
 | **`eval-service`** | `shoplab-eval-service` | `eval` | Métricas y administración | REST | Extraído en S19–S24 (de `eval`) |
+| **`ml-service`** | `shoplab-ml-service` | — *(sin estado)* | Inferencia de intención | REST | En local (LAB-120); clúster en LAB-123 |
 | **`catalog-service`** | `shoplab-catalog-service` | `catalog` | Catálogo e inventario | REST, Servidor MCP | Activo en dev (LAB-113, v0.1.0) |
 | **`order-service`** | `shoplab-order-service` | `orders` | Pedidos y tracking | REST, Servidor MCP | Nace en F4 (S30+) |
 | **`ticket-service`** | `shoplab-ticket-service` | `tickets` | Soporte e incidencias | REST, Servidor MCP | Nace en F4 (S30+) |
@@ -116,6 +117,21 @@ Este documento define la topología oficial, las fronteras de datos y los protoc
   - Base de datos PostgreSQL propia.
   - `chat-service` por HTTP (`GET /api/assistant/settings`), con prueba de contrato eval → chat.
   - Consumido por el frontend Angular (`/admin-eval`) y por la herramienta Python (`shoplab-eval`), siempre a través del gateway.
+
+---
+
+### 3.3 bis. `ml-service` (Inferencia del clasificador de intención)
+
+- **Estado**: en local desde LAB-120 ([ADR-0039](adr/0039-servicio-de-inferencia-de-intencion.md)); el despliegue en el
+  clúster es de LAB-123.
+- **Repositorio**: `shoplab-ml-service` (Python / FastAPI).
+- **Contexto delimitado**: clasificar mensajes de clientes en `politica`, `producto`, `pedido`, `escalado` o `charla` con
+  el modelo `champion` de MLflow. No guarda datos ni aplica umbrales.
+- **Base de datos**: ninguna.
+- **APIs expuestas** (contrato en `shoplab-contracts`, `openapi/ml/v1`): `POST /v1/intent`, `POST /admin/reload`,
+  `GET /health/live`, `GET /health/ready`, `GET /metrics`. Puerto local 8086.
+- **Previsto, todavía no existe**: consumo desde `chat-service` (LAB-121).
+- **Dependencias**: registro de modelos MLflow.
 
 ---
 

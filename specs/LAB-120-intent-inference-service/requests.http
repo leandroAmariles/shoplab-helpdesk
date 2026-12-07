@@ -1,0 +1,191 @@
+# LAB-120: casos de la especificación contra ml-service en local.
+#
+# Antes: `make ml-service` y un champion (`cd ml && uv run python -m intent promote`).
+# Se ejecutan de arriba abajo. Datos ficticios; `change-me-local-only` es el marcador solo local del compose.
+#
+# Not covered here (no se alcanza por HTTP o exige cambiar el entorno):
+#   FR-007  no persistir ni llamar a un LLM: revisión de código y pruebas unitarias.
+#   FR-012/FR-013, historia 2  arranque sin champion o con versión incompatible: 503 NO_CHAMPION / INCOMPATIBLE_MODEL y
+#           503 SLHD_ML_00005 al clasificar. Ver quickstart.md sección 2 y tests/test_mlflow_loader.py.
+#   FR-014, FR-015 (fallo)  con `mlflow` detenido, la recarga responde 502 SLHD_ML_00006 y se sigue clasificando.
+#   FR-015 (cambio de versión)  mover `champion` en la interfaz de MLflow y repetir la recarga: changed = true.
+#   FR-016  concurrencia: tests/test_api_reload.py.
+#   FR-017 (403)  arrancar sin ML_SERVICE_ADMIN_TOKEN: 403 SLHD_ML_00004.
+#   FR-020  contenido de los registros: `docker compose ... logs ml-service`.
+#   FR-021  latencia: `uv run python loadtest/load_test.py` en shoplab-ml-service.
+#   FR-022 a FR-025  compose, pruebas, documentación y alcance.
+
+@baseUrl = http://localhost:8086
+@adminToken = change-me-local-only
+
+### FR-018 / Historia 2 "con champion está vivo" — expects 200 {"status":"UP"}
+GET {{baseUrl}}/health/live
+
+> {% client.test("200", () => client.assert(response.status === 200)); %}
+
+### FR-018, FR-012 / Historia 2 "listo solo con modelo" — expects 200 con modelVersion
+GET {{baseUrl}}/health/ready
+
+> {%
+client.test("200", () => client.assert(response.status === 200));
+client.global.set("modelVersion", response.body.modelVersion);
+%}
+
+### FR-001, FR-002 / Historia 1 "un mensaje" — expects 200, intent y cinco probabilidades que suman 1
+POST {{baseUrl}}/v1/intent
+Content-Type: application/json
+
+{"messages": [{"text": "¿dónde está mi pedido?", "language": "es"}]}
+
+> {%
+client.test("200", () => client.assert(response.status === 200));
+client.test("misma versión que ready", () => client.assert(response.body.modelVersion === client.global.get("modelVersion")));
+%}
+
+### FR-002, FR-003 / Historia 1 "lote en dos idiomas" — expects 200, tres resultados en orden y una sola versión
+POST {{baseUrl}}/v1/intent
+Content-Type: application/json
+
+{"messages": [
+  {"text": "¿cuál es el plazo para devolver un producto?", "language": "es"},
+  {"text": "quero falar com um atendente", "language": "pt"},
+  {"text": "hola, buenos días"}
+]}
+
+> {% client.test("tres resultados", () => client.assert(response.body.results.length === 3)); %}
+
+### FR-004 / Historia 1 "datos personales ficticios" — expects 200; el correo no aparece en respuesta ni registros
+POST {{baseUrl}}/v1/intent
+Content-Type: application/json
+X-Request-Id: lab-120-privacidad
+
+{"messages": [{"text": "meu email é persona.ficticia@example.com e o pedido não chegou"}]}
+
+> {% client.test("200", () => client.assert(response.status === 200)); %}
+
+### FR-005 "determinismo" — expects 200, dos resultados idénticos
+POST {{baseUrl}}/v1/intent
+Content-Type: application/json
+
+{"messages": [{"text": "meu pedido ainda não chegou"}, {"text": "meu pedido ainda não chegou"}]}
+
+> {% client.test("iguales", () => client.assert(JSON.stringify(response.body.results[0]) === JSON.stringify(response.body.results[1]))); %}
+
+### FR-006 "sin umbrales" (mensaje ambiguo) — expects 200 con intent aunque la confianza sea baja
+POST {{baseUrl}}/v1/intent
+Content-Type: application/json
+
+{"messages": [{"text": "eso"}]}
+
+### Edge case "solo signos o emojis" — expects 200
+POST {{baseUrl}}/v1/intent
+Content-Type: application/json
+
+{"messages": [{"text": "🙂🙂 ???"}]}
+
+### Edge case "otro idioma sin declarar" — expects 200
+POST {{baseUrl}}/v1/intent
+Content-Type: application/json
+
+{"messages": [{"text": "where is my order?"}]}
+
+### Edge case "tras enmascarar solo quedan marcas" — expects 200
+POST {{baseUrl}}/v1/intent
+Content-Type: application/json
+
+{"messages": [{"text": "persona.ficticia@example.com"}]}
+
+### FR-008 límite de longitud, dentro (4000) — expects 200
+< {% request.variables.set("text4000", "a".repeat(4000)); %}
+POST {{baseUrl}}/v1/intent
+Content-Type: application/json
+
+{"messages": [{"text": "{{text4000}}"}]}
+
+### FR-008 límite de longitud, fuera (4001) — expects 422 SLHD_ML_00001
+< {% request.variables.set("text4001", "a".repeat(4001)); %}
+POST {{baseUrl}}/v1/intent
+Content-Type: application/json
+
+{"messages": [{"text": "{{text4001}}"}]}
+
+### FR-008 límite del lote, dentro (32) — expects 200
+< {% request.variables.set("batch32", Array(32).fill('{"text":"hola"}').join(",")); %}
+POST {{baseUrl}}/v1/intent
+Content-Type: application/json
+
+{"messages": [{{batch32}}]}
+
+### FR-008 límite del lote, fuera (33) — expects 422 SLHD_ML_00001
+< {% request.variables.set("batch33", Array(33).fill('{"text":"hola"}').join(",")); %}
+POST {{baseUrl}}/v1/intent
+Content-Type: application/json
+
+{"messages": [{{batch33}}]}
+
+### FR-008 lote vacío — expects 422 SLHD_ML_00001
+POST {{baseUrl}}/v1/intent
+Content-Type: application/json
+
+{"messages": []}
+
+### FR-008 solo espacios — expects 422 SLHD_ML_00001, "messages[0].text: must not be blank"
+POST {{baseUrl}}/v1/intent
+Content-Type: application/json
+
+{"messages": [{"text": "   "}]}
+
+### FR-008 idioma no admitido — expects 422 SLHD_ML_00001 nombrando 'es' or 'pt'
+POST {{baseUrl}}/v1/intent
+Content-Type: application/json
+
+{"messages": [{"text": "hello", "language": "en"}]}
+
+### FR-008 campo desconocido — expects 422 SLHD_ML_00001
+POST {{baseUrl}}/v1/intent
+Content-Type: application/json
+
+{"messages": [{"text": "hola", "priority": "high"}]}
+
+### FR-009 / Historia 3 "un mensaje malo rechaza el lote" — expects 422 indicando messages[1] y sin resultados
+POST {{baseUrl}}/v1/intent
+Content-Type: application/json
+
+{"messages": [{"text": "hola"}, {"text": ""}]}
+
+### FR-010 JSON mal formado — expects 422 SLHD_ML_00001 sin repetir la entrada
+POST {{baseUrl}}/v1/intent
+Content-Type: application/json
+
+{"messages": [{"text": "persona.ficticia@example.com"
+
+### Edge case "cuerpo desmesurado" — expects 413 SLHD_ML_00002
+< {% request.variables.set("huge", "a".repeat(1100000)); %}
+POST {{baseUrl}}/v1/intent
+Content-Type: application/json
+
+{"messages": [{"text": "{{huge}}"}]}
+
+### FR-011 contrato publicado — expects 200
+GET {{baseUrl}}/openapi.json
+
+### FR-017 / Historia 4 "sin credencial" — expects 401 SLHD_ML_00003
+POST {{baseUrl}}/admin/reload
+
+### FR-017 / Historia 4 "credencial errónea" — expects 401 SLHD_ML_00003
+POST {{baseUrl}}/admin/reload
+Authorization: Bearer wrong-token
+
+### FR-015 / Historia 4 "recargar el champion vigente" — expects 200 {"previousVersion","currentVersion","changed":false}
+POST {{baseUrl}}/admin/reload
+Authorization: Bearer {{adminToken}}
+
+> {%
+client.test("200", () => client.assert(response.status === 200));
+client.test("sin cambio", () => client.assert(response.body.changed === false));
+%}
+
+### FR-019 / Historia 5 "métricas" — expects 200 con latencia, predicciones por clase, confianza y versión
+GET {{baseUrl}}/metrics
+
+> {% client.test("200", () => client.assert(response.status === 200)); %}

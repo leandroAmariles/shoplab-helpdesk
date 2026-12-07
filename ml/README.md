@@ -298,6 +298,21 @@ MLFLOW_TRACKING_URI=http://localhost:5001 uv run python -c "import mlflow, panda
 Devuelve `intent` y `proba_politica`, `proba_producto`, `proba_pedido`, `proba_escalado`, `proba_charla`. Cargar un
 modelo ejecuta código (pickle): carga solo modelos de tu registro.
 
+### Servirlo por HTTP (LAB-120)
+
+`shoplab-ml-service` (repositorio hermano) sirve la versión `champion`. El ciclo es entrenar → promover → recargar:
+
+```bash
+make ml-service                                      # desde la raíz; MLflow + http://localhost:8086
+cd ml && uv run python -m intent train && uv run python -m intent promote && cd ..
+curl -X POST http://localhost:8086/admin/reload -H "Authorization: Bearer change-me-local-only"
+```
+
+La primera vez no hace falta recargar: el servicio reintenta hasta que aparece un `champion`. El modelo registrado lleva
+dentro el código con el que el servicio predice y enmascara, así que un cambio en `src/intent` o `src/intent_dataset`
+llega al servicio al registrar y promover una versión nueva. Subir `scikit-learn`, `numpy`, `pandas`, `joblib` o `mlflow`
+obliga a subir lo mismo en el servicio. Ver [ADR-0039](../docs/adr/0039-servicio-de-inferencia-de-intencion.md).
+
 ### Variables y reinicio
 
 | Variable | Defecto | Uso |

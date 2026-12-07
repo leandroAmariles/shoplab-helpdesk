@@ -1,6 +1,9 @@
 <!--
 Sync Impact Report (temporary - remove before committing)
-- Version change: 1.0.2 -> 1.0.3 (PATCH, LAB-130): the `backend/` monolith is retired; the backend stack now
+- Version change: 1.0.3 -> 1.1.0 (MINOR, LAB-120): `ml/` is still never a dependency of production code, but its
+  packages travel inside the registered model and `shoplab-ml-service` runs them (ADR-0039). The service is added
+  to Technology & Architecture Constraints. No principle redefined; no existing spec needs migration.
+- Earlier: 1.0.2 -> 1.0.3 (PATCH, LAB-130): the `backend/` monolith is retired; the backend stack now
   describes one repository per service behind the gateway (ADR-0031, ADR-0035). No principle redefined; the
   spec-kit templates keep their generic `backend/` examples.
 - Earlier: 1.0.1 -> 1.0.2 (PATCH, LAB-116): `ml/` (F8: exploratory analysis and classic ML)
@@ -82,7 +85,10 @@ in `docs/adr/` using the template. PostgreSQL 16 + pgvector is the single data s
 - **Ingestion & evaluation**: Python / FastAPI (`ingest/`), golden dataset and metrics (`eval/`),
   RAG experiments in `notebooks/` (never imported by production code).
 - **ML (F8)**: exploratory analysis and classic ML in Python over the Olist data (`ml/`, uv project with its own
-  package and notebooks; read-only access to the database; never imported by production code).
+  package and notebooks; read-only access to the database; never a dependency of production code). The one
+  exception to how its code reaches production: the packages needed to predict travel inside the registered model,
+  and `ml-service` executes them (ADR-0039). It MUST load models only from the project's own registry.
+- **Inference (F8)**: `shoplab-ml-service` (Python / FastAPI) serves the intent classifier registered in MLflow.
 - **Data**: PostgreSQL 16 with pgvector (HNSW) and `tsvector`/GIN for full-text; hybrid search is
   resolved in SQL. Knowledge base and loaders live in `data/`.
 - **Infrastructure**: docker compose, Keycloak and observability stack under `infra/`; Kubernetes
@@ -122,4 +128,4 @@ Runtime guidance lives in `.ai/rules/development-guidelines.md`, `.ai/context/sk
   pull request review MUST verify compliance. Deviations MUST be justified in writing and, if
   lasting, recorded as an ADR.
 
-**Version**: 1.0.3 | **Ratified**: 2026-10-23 | **Last Amended**: 2026-11-26
+**Version**: 1.1.0 | **Ratified**: 2026-10-23 | **Last Amended**: 2026-12-07
