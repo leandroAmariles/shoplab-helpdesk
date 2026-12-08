@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.36.2](https://github.com/leandroAmariles/shoplab-helpdesk/compare/v0.36.1...v0.36.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* **infra:** [LAB-157] run in compose the versions that dev runs ([#231](https://github.com/leandroAmariles/shoplab-helpdesk/issues/231)) ([bdbe5a3](https://github.com/leandroAmariles/shoplab-helpdesk/commit/bdbe5a37fee41784be2fdf681008f99e08245220))
+
 ## [0.36.1](https://github.com/leandroAmariles/shoplab-helpdesk/compare/v0.36.0...v0.36.1) (2026-12-07)
 
 
