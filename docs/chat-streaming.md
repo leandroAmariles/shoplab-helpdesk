@@ -70,8 +70,9 @@ Un cliente que solo acepte `application/json` recibe `406`: el endpoint produce 
 | `SPRING_AI_OPENAI_API_KEY` | `sk-shoplab-backend-local` | Clave virtual del backend (marcador solo para uso local) |
 | `SHOPLAB_CHAT_GATEWAY_PRIMARY_MODEL` | `chat` | Nombre con el que el gateway informa las respuestas de su modelo principal; otro nombre se marca como fallback en la traza |
 | `SHOPLAB_CHAT_GATEWAY_REQUEST_TIMEOUT` | `60s` | Tiempo máximo que el backend espera al gateway |
+| `SHOPLAB_CHAT_GATEWAY_PRODUCT_TEMPERATURE` | `0.2` | Temperatura (0 a 2) **solo** de las respuestas cuyo contexto son productos del catálogo (LAB-144): con la del proveedor (0,8 en Ollama) el modelo local pequeño omite o inventa datos de producto. El resto de turnos no envía temperatura |
 | `shoplab.chat.max-message-length` | `4000` | Longitud máxima del mensaje, en caracteres |
-| `SHOPLAB_CHAT_PROMPTS_ENABLED` / `shoplab.chat.prompts.enabled` | `false` | Carga los cuatro prompts del chat desde Langfuse (sección «Prompts versionados en Langfuse»). Apagado, el chat usa siempre el texto por defecto y no crea ningún cliente ni hilo. Es independiente del envío de trazas |
+| `SHOPLAB_CHAT_PROMPTS_ENABLED` / `shoplab.chat.prompts.enabled` | `false` | Carga los prompts del chat desde Langfuse (sección «Prompts versionados en Langfuse»). Apagado, el chat usa siempre el texto por defecto y no crea ningún cliente ni hilo. Es independiente del envío de trazas |
 | `SHOPLAB_CHAT_PROMPTS_BASE_URL` | `http://localhost:3001` | Dirección de Langfuse (sin `/api/...`); en DEV, `http://langfuse-web:3000` |
 | `SHOPLAB_CHAT_PROMPTS_PUBLIC_KEY` / `…_SECRET_KEY` | las de `SHOPLAB_CHAT_TRACING_*` | Claves del proyecto de Langfuse; la secreta nunca se imprime. Sin ellas, aviso y se comporta como apagado |
 | `SHOPLAB_CHAT_PROMPTS_LABEL` | `production` | Etiqueta cuya versión se sirve |
@@ -120,7 +121,7 @@ Un cliente que solo acepte `application/json` recibe `406`: el endpoint produce 
 
 ## Prompts versionados en Langfuse (LAB-85)
 
-Los cuatro textos que el chat envía al modelo se editan en **Langfuse** (Prompts), sin tocar código ni redesplegar:
+Los textos que el chat envía al modelo se editan en **Langfuse** (Prompts), sin tocar código ni redesplegar:
 
 | Prompt en Langfuse | Para qué | Marcadores obligatorios |
 | --- | --- | --- |
@@ -128,6 +129,13 @@ Los cuatro textos que el chat envía al modelo se editan en **Langfuse** (Prompt
 | `chat-small-talk` | Instrucciones de la respuesta a una cortesía | `{topics}` |
 | `chat-context` | Mensaje del cliente con los fragmentos recuperados | `{query}` y `{context}` (ninguna otra variable) |
 | `chat-empty-context` | Mensaje del cliente sin fragmentos (solo con `no-context-mode=model`) | `{query}` |
+| `chat-system-products` | Sustituye a `chat-system` cuando **todos** los fragmentos son productos del catálogo (LAB-144) | ninguno |
+| `chat-context-products` | Sustituye a `chat-context` en esos mismos turnos | `{query}` y `{context}` (ninguna otra variable) |
+
+**Turnos de producto.** Un turno es de producto cuando el origen de todas sus fuentes empieza por `catalog:`. Usa los dos prompts
+`*-products` y la temperatura baja; un turno con documentos de la base de conocimiento, o mezclado, se envía como antes. Sin
+esas instrucciones el modelo local respondía solo con los números de cita. Se comprueban con
+`uv run python -m shoplab_eval products` en `shoplab-eval`.
 
 **Cómo funciona.** El backend pide a Langfuse la versión con la etiqueta `production` de cada prompt y la guarda en memoria; el
 turno **solo lee esa memoria**, así que un Langfuse lento o caído no retrasa ni rompe ninguna pregunta. Cada
@@ -138,10 +146,13 @@ hasta terminar, aunque la etiqueta se mueva mientras responde.
 **Si Langfuse no ayuda** el chat usa, por este orden, la última versión válida cargada (aunque sea antigua) y el texto por defecto
 de `src/main/resources/prompts/*.txt` de `shoplab-chat-service`, que es la única copia del texto. Una versión nueva se **descarta**
 (con un aviso que nombra el prompt, la versión y el motivo, nunca el texto) si no es de tipo texto, está vacía, supera
-`SHOPLAB_CHAT_PROMPTS_MAX_PROMPT_CHARACTERS`, le falta un marcador obligatorio o `chat-context` usa otra variable.
+`SHOPLAB_CHAT_PROMPTS_MAX_PROMPT_CHARACTERS`, le falta un marcador obligatorio o `chat-context` (o `chat-context-products`) usa otra variable.
 
 **Primera vez.** Con `SHOPLAB_CHAT_PROMPTS_PUBLISH_MISSING=true` el backend crea, al arrancar, los prompts que no existen (versión 1,
 etiqueta `production`, el texto por defecto). Repetirlo no crea versiones y nunca toca un prompt que ya existe.
+
+**Cuando cambia un texto por defecto.** El texto nuevo **no** llega a un entorno que ya tiene el prompt en Langfuse: hay que
+crear allí una versión nueva y moverle `production` (pasos de abajo).
 
 ### Editar, probar, comparar, promover y revertir
 
@@ -160,7 +171,7 @@ completo (con el tope y el saneado de LAB-64). Cambiar un prompt sin una medici�
 ### Qué dice cada traza
 
 Con el envío de trazas activo, la generación de cada turno enlaza con la versión de su prompt principal (`chat-system` en un turno
-de conocimiento, `chat-small-talk` en una cortesía) y puede saltarse a ella desde Langfuse. La traza guarda además, como
+de conocimiento, `chat-system-products` en uno de producto, `chat-small-talk` en una cortesía) y puede saltarse a ella desde Langfuse. La traza guarda además, como
 metadatos filtrables, la versión de **cada** prompt que el turno usó (`prompt_chat_system`, `prompt_chat_context`…). Con el texto
 por defecto no hay enlace y el metadato dice `default`; una cortesía no registra los prompts de contexto.
 
@@ -205,7 +216,7 @@ fuente abre el fragmento. Una marca que no apunta a ninguna fuente se queda como
 [ADR-0019](adr/0019-citas-a-la-fuente-en-el-chat.md).
 
 La regla de citas está en el prompt de sistema y en la plantilla de contexto por defecto: quien escriba una versión nueva de
-`chat-system` o de `chat-context` en Langfuse debe conservarla. `/actuator/prometheus` publica `shoplab_chat_citations_total` con la etiqueta
+`chat-system`, `chat-context` o sus variantes `*-products` en Langfuse debe conservarla. `/actuator/prometheus` publica `shoplab_chat_citations_total` con la etiqueta
 `outcome` = `valid` (cita solo fuentes que tiene), `invalid` (alguna cita sin fuente) o `none` (no cita), una vez por respuesta
 completada con contexto; sin texto de preguntas, respuestas ni fragmentos.
 

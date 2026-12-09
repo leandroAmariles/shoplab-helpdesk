@@ -1,0 +1,74 @@
+### Pruebas de LAB-144 (respuestas de producto, no solo números de cita) en POST /api/chat.
+###
+### La respuesta es un flujo SSE: lee el texto de los eventos `token` y compáralo con las fuentes del evento `sources`.
+### El modelo no es determinista: repite cada petición varias veces. La comprobación automática y repetida es
+### `uv run python -m shoplab_eval products` en shoplab-eval.
+###
+### No se cubre aquí:
+###   - Historia 1 escenario 3 (producto agotado), caso límite «un solo producto» y «producto sin algún dato»: no se
+###     puede fijar por HTTP qué productos devuelve la búsqueda (medidos en research.md R5).
+###   - Historia 2, FR-005, FR-006, FR-007: son de la evaluación y del pull request.
+###   - FR-008 (la versión publicada en Langfuse): se comprueba en Langfuse (quickstart.md).
+
+@baseUrl = http://localhost:8080
+
+### FR-001, FR-004 / historia 1 escenario 1, SC-001 — 200; frases con al menos un producto, precio, disponibilidad y cita
+POST {{baseUrl}}/api/chat
+Content-Type: application/json
+Accept: text/event-stream
+
+{ "message": "Quiero un perfume barato" }
+
+> {% client.test("200", function () { client.assert(response.status === 200); }); %}
+
+### FR-001, FR-002 / historia 1 escenario 2 — 200; describe los productos y las citas acompañan a las frases
+POST {{baseUrl}}/api/chat
+Content-Type: application/json
+Accept: text/event-stream
+
+{ "message": "Busco un perfume, ¿qué tienen?" }
+
+> {% client.test("200", function () { client.assert(response.status === 200); }); %}
+
+### FR-002, FR-003 / historia 1 escenario 4 — 200; ni solo citas ni «el fragmento» o «el contexto»
+POST {{baseUrl}}/api/chat
+Content-Type: application/json
+Accept: text/event-stream
+
+{ "message": "Busco un reloj, ¿qué opciones hay y cuánto cuestan?" }
+
+> {% client.test("200", function () { client.assert(response.status === 200); }); %}
+
+### Caso límite «pregunta de políticas» — 200; responde con sus citas, sin forzar precio ni disponibilidad
+POST {{baseUrl}}/api/chat
+Content-Type: application/json
+Accept: text/event-stream
+
+{ "message": "¿Cómo puedo devolver un producto que compré?" }
+
+> {% client.test("200", function () { client.assert(response.status === 200); }); %}
+
+### Caso límite «ningún resultado» — 200; se mantiene el mensaje de que no hay información, sin evento `sources`
+POST {{baseUrl}}/api/chat
+Content-Type: application/json
+Accept: text/event-stream
+
+{ "message": "¿Me recomiendas una receta de pasta para esta noche?" }
+
+> {% client.test("200", function () { client.assert(response.status === 200); }); %}
+
+### Caso límite «portugués» — 200; el spec pide respuesta en portugués. HOY NO SE CUMPLE (research.md R6)
+POST {{baseUrl}}/api/chat
+Content-Type: application/json
+Accept: text/event-stream
+
+{ "message": "Quero um perfume barato" }
+
+> {% client.test("200", function () { client.assert(response.status === 200); }); %}
+
+### Edge case "preguntas de políticas" (research.md R10), pregunta que solo recupera productos — 200; dice que no tiene esa información, sin describir productos ni inventar una política
+POST {{baseUrl}}/api/chat
+Content-Type: application/json
+Accept: text/event-stream
+
+{ "message": "¿Puedo cambiar unas zapatillas por otra talla y qué pasa si no les queda esa talla?" }
