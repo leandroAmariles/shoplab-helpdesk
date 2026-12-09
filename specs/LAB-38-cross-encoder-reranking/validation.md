@@ -1,8 +1,8 @@
 # Validación de LAB-38 — reranking con cross-encoder
 
 Fecha: 2026-12-09. Rama `feature/LAB-38-cross-encoder-reranking` en los cinco repositorios. PR abiertos: shoplab-contracts#32,
-shoplab-chat-service#27, shoplab-eval#14 y shoplab-helpdesk#241. **`shoplab-rerank-service` aún no tiene repositorio remoto ni
-PR**: el código está solo en local, sin commits.
+shoplab-rerank-service#1 (repo nuevo, `main` solo con un commit de arranque), shoplab-chat-service#27, shoplab-eval#14 y
+shoplab-helpdesk#241. Ninguno fusionado; el CI de los repos aún no se ha revisado.
 
 ## Resultado en una línea
 
@@ -71,8 +71,7 @@ registra en ADR-0040. El comando termina con código 1 si algún caso no pasó p
 
 ## Pendiente fuera de mi alcance (necesita a la persona)
 
-- Crear el repositorio `shoplab-rerank-service` en GitHub, subirlo y abrir su PR (debe fusionarse antes que chat-service y eval,
-  junto con shoplab-contracts#32).
+- Fusionar en orden: shoplab-contracts#32 y shoplab-rerank-service#1, después chat-service#27 y eval#14 (configurar antes el token de release-please del repo nuevo).
 - Ejecutar `rerank-compare` con el stack completo y completar la sección "Resultado" de este archivo.
 - Validar el primer tag/release de `shoplab-rerank-service` (release-please arranca en `0.0.0`).
 - Despliegue en el clúster (LAB-123): imagen en GHCR, límites de CPU, réplicas.
