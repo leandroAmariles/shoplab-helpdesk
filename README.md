@@ -20,6 +20,7 @@ Siguiendo la estrategia de extracción temprana ([ADR-0031](docs/adr/0031-extrac
 - **`shoplab-chat-service`**: [github.com/leandroAmariles/shoplab-chat-service](https://github.com/leandroAmariles/shoplab-chat-service) — Chat, memoria, feedback, prompts y trazas (LAB-59).
 - **`shoplab-eval-service`**: [github.com/leandroAmariles/shoplab-eval-service](https://github.com/leandroAmariles/shoplab-eval-service) — Historial de evaluación y su lectura para `admin-eval` (LAB-130).
 - **`shoplab-ml-service`**: [github.com/leandroAmariles/shoplab-ml-service](https://github.com/leandroAmariles/shoplab-ml-service) — Inferencia del clasificador de intención (LAB-120).
+- **`shoplab-rerank-service`**: [github.com/leandroAmariles/shoplab-rerank-service](https://github.com/leandroAmariles/shoplab-rerank-service) — Reranking con cross-encoder (LAB-38).
 
 ## Estructura
 
@@ -207,6 +208,7 @@ La dimensión del embedding fija el tamaño de la columna `vector(n)` en las his
 | `llmops` | `langfuse-web`, `langfuse-worker`, `langfuse-postgres`, `langfuse-clickhouse`, `langfuse-redis`, `langfuse-minio` (trazas de LLM, LAB-64) | Opcional: `--profile llmops` |
 | `observability` | `prometheus`, `grafana` (métricas de los servicios y dashboards, LAB-102) | Opcional: `--profile observability` |
 | `mlops` | `mlflow-db-init`, `mlflow-minio`, `mlflow` (experimentos y registro de modelos en <http://localhost:5001>, LAB-119; ver [`ml/README.md`](ml/README.md#experimentos-y-registro-de-modelos-lab-119)) y `ml-service` (inferencia de intención en <http://localhost:8086>, LAB-120; se construye desde `../shoplab-ml-service`) | Opcional: `make mlops` o `make ml-service` |
+| `rerank` | `rerank-service` (reranking con cross-encoder en <http://127.0.0.1:8087>, LAB-38; se construye desde `../shoplab-rerank-service` y el chat solo lo usa con `SHOPLAB_CHAT_RERANK_ENABLED=true`) | Opcional: `make rerank-service` |
 | `kafka` | — | Reservado (F4) |
 
 Activar un perfil reservado (`--profile <nombre>`) no produce errores; sus servicios llegan en historias posteriores. Los perfiles `observability` y `llmops` ya tienen servicios (ver más abajo).

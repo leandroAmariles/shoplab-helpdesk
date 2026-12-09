@@ -23,7 +23,8 @@ $repos = @(
     "shoplab-contracts",
     "shoplab-ci",
     "shoplab-infra",
-    "shoplab-ml-service"
+    "shoplab-ml-service",
+    "shoplab-rerank-service"
 )
 
 $parentDir = Resolve-Path (Join-Path $PSScriptRoot "..") | Split-Path -Parent

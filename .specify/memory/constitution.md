@@ -1,6 +1,9 @@
 <!--
 Sync Impact Report (temporary - remove before committing)
-- Version change: 1.0.3 -> 1.1.0 (MINOR, LAB-120): `ml/` is still never a dependency of production code, but its
+- Version change: 1.1.0 -> 1.2.0 (MINOR, LAB-38): `shoplab-rerank-service` is added to Technology & Architecture
+  Constraints with the rule that the chat degrades to the order of the search when it is unavailable (ADR-0040). No
+  principle redefined; no existing spec needs migration.
+- Earlier: 1.0.3 -> 1.1.0 (MINOR, LAB-120): `ml/` is still never a dependency of production code, but its
   packages travel inside the registered model and `shoplab-ml-service` runs them (ADR-0039). The service is added
   to Technology & Architecture Constraints. No principle redefined; no existing spec needs migration.
 - Earlier: 1.0.2 -> 1.0.3 (PATCH, LAB-130): the `backend/` monolith is retired; the backend stack now
@@ -89,6 +92,9 @@ in `docs/adr/` using the template. PostgreSQL 16 + pgvector is the single data s
   exception to how its code reaches production: the packages needed to predict travel inside the registered model,
   and `ml-service` executes them (ADR-0039). It MUST load models only from the project's own registry.
 - **Inference (F8)**: `shoplab-ml-service` (Python / FastAPI) serves the intent classifier registered in MLflow.
+- **Reranking (F3)**: `shoplab-rerank-service` (Python / FastAPI) serves a cross-encoder whose weights are baked into
+  its image (ADR-0040). The chat MUST keep answering when it is slow or down: reranking is optional and degrades to
+  the order of the search.
 - **Data**: PostgreSQL 16 with pgvector (HNSW) and `tsvector`/GIN for full-text; hybrid search is
   resolved in SQL. Knowledge base and loaders live in `data/`.
 - **Infrastructure**: docker compose, Keycloak and observability stack under `infra/`; Kubernetes
@@ -128,4 +134,4 @@ Runtime guidance lives in `.ai/rules/development-guidelines.md`, `.ai/context/sk
   pull request review MUST verify compliance. Deviations MUST be justified in writing and, if
   lasting, recorded as an ADR.
 
-**Version**: 1.1.0 | **Ratified**: 2026-10-23 | **Last Amended**: 2026-12-07
+**Version**: 1.2.0 | **Ratified**: 2026-10-23 | **Last Amended**: 2026-12-09
