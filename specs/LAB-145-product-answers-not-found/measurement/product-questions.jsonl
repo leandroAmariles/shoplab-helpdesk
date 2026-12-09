@@ -1,0 +1,77 @@
+{"id": "Q001", "kind": "product", "question": "¿Venden sillas de oficina?", "expected_categories": ["office_furniture"]}
+{"id": "Q002", "kind": "product", "question": "Busco una silla de oficina", "expected_categories": ["office_furniture"]}
+{"id": "Q003", "kind": "product", "question": "¿Tienen escritorios?", "expected_categories": ["office_furniture"]}
+{"id": "Q004", "kind": "product", "question": "Necesito un escritorio para trabajar desde casa", "expected_categories": ["office_furniture"]}
+{"id": "Q005", "kind": "product", "question": "¿Qué muebles de oficina tienen?", "expected_categories": ["office_furniture"]}
+{"id": "Q006", "kind": "product", "question": "¿Cuánto cuesta una silla de oficina?", "expected_categories": ["office_furniture"]}
+{"id": "Q007", "kind": "product", "question": "¿Venden sofás?", "expected_categories": ["furniture_living_room", "furniture_decor"]}
+{"id": "Q008", "kind": "product", "question": "Busco una cama para mi dormitorio", "expected_categories": ["furniture_bedroom", "bed_bath_table"]}
+{"id": "Q009", "kind": "product", "question": "¿Tienen colchones?", "expected_categories": ["furniture_mattress_and_upholstery", "bed_bath_table", "furniture_bedroom"]}
+{"id": "Q010", "kind": "product", "question": "¿Hay mesas de comedor?", "expected_categories": ["furniture_decor", "kitchen_dining_laundry_garden_furniture", "furniture_living_room"]}
+{"id": "Q011", "kind": "product", "question": "¿Venden zapatillas deportivas?", "expected_categories": ["fashion_shoes", "sports_leisure", "fashion_sport"]}
+{"id": "Q012", "kind": "product", "question": "Busco botas de mujer", "expected_categories": ["fashion_shoes"]}
+{"id": "Q013", "kind": "product", "question": "¿Venden relojes?", "expected_categories": ["watches_gifts"]}
+{"id": "Q014", "kind": "product", "question": "Quiero comprar un reloj para regalar", "expected_categories": ["watches_gifts"]}
+{"id": "Q015", "kind": "product", "question": "¿Tienen mochilas para laptop?", "expected_categories": ["luggage_accessories", "computers_accessories", "fashion_bags_accessories"]}
+{"id": "Q016", "kind": "product", "question": "Busco una maleta de viaje", "expected_categories": ["luggage_accessories"]}
+{"id": "Q017", "kind": "product", "question": "¿Venden bolsos?", "expected_categories": ["fashion_bags_accessories", "luggage_accessories"]}
+{"id": "Q018", "kind": "product", "question": "¿Tienen perfumes?", "expected_categories": ["perfumery"]}
+{"id": "Q019", "kind": "product", "question": "Quiero un perfume barato", "expected_categories": ["perfumery"]}
+{"id": "Q020", "kind": "product", "question": "Busco un perfume, ¿qué tienen?", "expected_categories": ["perfumery"]}
+{"id": "Q021", "kind": "product", "question": "¿Venden juguetes para niños?", "expected_categories": ["toys"]}
+{"id": "Q022", "kind": "product", "question": "Busco un regalo para un bebé", "expected_categories": ["baby", "toys"]}
+{"id": "Q023", "kind": "product", "question": "¿Tienen pañales?", "expected_categories": ["diapers_and_hygiene", "baby"]}
+{"id": "Q024", "kind": "product", "question": "¿Venden cochecitos de bebé?", "expected_categories": ["baby"]}
+{"id": "Q025", "kind": "product", "question": "Necesito un celular", "expected_categories": ["telephony"]}
+{"id": "Q026", "kind": "product", "question": "¿Venden teléfonos fijos?", "expected_categories": ["fixed_telephony", "telephony"]}
+{"id": "Q027", "kind": "product", "question": "Busco auriculares", "expected_categories": ["audio", "electronics", "computers_accessories", "telephony"]}
+{"id": "Q028", "kind": "product", "question": "¿Tienen televisores?", "expected_categories": ["electronics", "home_appliances"]}
+{"id": "Q029", "kind": "product", "question": "¿Venden notebooks?", "expected_categories": ["computers_accessories", "computers"]}
+{"id": "Q030", "kind": "product", "question": "Busco un teclado y un mouse", "expected_categories": ["computers_accessories"]}
+{"id": "Q031", "kind": "product", "question": "¿Tienen impresoras?", "expected_categories": ["tablets_printing_image", "computers_accessories"]}
+{"id": "Q032", "kind": "product", "question": "¿Venden consolas de videojuegos?", "expected_categories": ["consoles_games"]}
+{"id": "Q033", "kind": "product", "question": "Busco un juego para PlayStation", "expected_categories": ["consoles_games"]}
+{"id": "Q034", "kind": "product", "question": "¿Tienen herramientas para el jardín?", "expected_categories": ["construction_tools_construction", "costruction_tools_tools", "costruction_tools_garden", "construction_tools_safety", "construction_tools_lights", "garden_tools"]}
+{"id": "Q035", "kind": "product", "question": "Necesito un taladro", "expected_categories": ["construction_tools_construction", "costruction_tools_tools", "costruction_tools_garden", "construction_tools_safety", "construction_tools_lights", "garden_tools"]}
+{"id": "Q036", "kind": "product", "question": "¿Venden lámparas?", "expected_categories": ["construction_tools_lights", "furniture_decor", "housewares", "home_confort"]}
+{"id": "Q037", "kind": "product", "question": "Busco una cafetera", "expected_categories": ["small_appliances", "small_appliances_home_oven_and_coffee", "home_appliances", "housewares"]}
+{"id": "Q038", "kind": "product", "question": "¿Tienen microondas?", "expected_categories": ["home_appliances", "home_appliances_2", "small_appliances"]}
+{"id": "Q039", "kind": "product", "question": "¿Venden aires acondicionados?", "expected_categories": ["air_conditioning"]}
+{"id": "Q040", "kind": "product", "question": "Necesito una licuadora", "expected_categories": ["small_appliances", "home_appliances", "housewares"]}
+{"id": "Q041", "kind": "product", "question": "¿Tienen sábanas?", "expected_categories": ["bed_bath_table"]}
+{"id": "Q042", "kind": "product", "question": "¿Venden toallas de baño?", "expected_categories": ["bed_bath_table"]}
+{"id": "Q043", "kind": "product", "question": "Busco cortinas", "expected_categories": ["bed_bath_table", "furniture_decor", "home_confort", "housewares"]}
+{"id": "Q044", "kind": "product", "question": "¿Tienen ollas y sartenes?", "expected_categories": ["housewares", "la_cuisine", "kitchen_dining_laundry_garden_furniture"]}
+{"id": "Q045", "kind": "product", "question": "¿Venden cremas para la piel?", "expected_categories": ["health_beauty"]}
+{"id": "Q046", "kind": "product", "question": "Busco shampoo", "expected_categories": ["health_beauty"]}
+{"id": "Q047", "kind": "product", "question": "¿Tienen maquillaje?", "expected_categories": ["health_beauty"]}
+{"id": "Q048", "kind": "product", "question": "¿Venden pelotas de fútbol?", "expected_categories": ["sports_leisure"]}
+{"id": "Q049", "kind": "product", "question": "Busco una bicicleta", "expected_categories": ["sports_leisure"]}
+{"id": "Q050", "kind": "product", "question": "¿Tienen libros de cocina?", "expected_categories": ["books_general_interest", "books_technical", "books_imported", "la_cuisine"]}
+{"id": "Q051", "kind": "product", "question": "¿Venden guitarras?", "expected_categories": ["musical_instruments"]}
+{"id": "Q052", "kind": "product", "question": "Necesito comida para mi perro", "expected_categories": ["pet_shop"]}
+{"id": "Q053", "kind": "product", "question": "¿Tienen juguetes para gatos?", "expected_categories": ["pet_shop"]}
+{"id": "Q054", "kind": "product", "question": "¿Venden decoración de Navidad?", "expected_categories": ["christmas_supplies"]}
+{"id": "Q055", "kind": "product", "question": "Busco artículos para una fiesta de cumpleaños", "expected_categories": ["party_supplies"]}
+{"id": "Q056", "kind": "product", "question": "¿Tienen cuadernos y bolígrafos?", "expected_categories": ["stationery"]}
+{"id": "Q057", "kind": "product", "question": "¿Venden vino?", "expected_categories": ["food_drink", "drinks"]}
+{"id": "Q058", "kind": "product", "question": "¿Venden chocolates?", "expected_categories": ["food", "food_drink"]}
+{"id": "Q059", "kind": "product", "question": "Busco una camiseta de hombre", "expected_categories": ["fashion_male_clothing"]}
+{"id": "Q060", "kind": "product", "question": "¿Venden vestidos?", "expected_categories": ["fashio_female_clothing", "fashion_underwear_beach"]}
+{"id": "Q061", "kind": "product", "question": "¿Tienen trajes de baño?", "expected_categories": ["fashion_underwear_beach"]}
+{"id": "Q062", "kind": "product", "question": "Procuro um tênis para corrida", "expected_categories": ["fashion_shoes", "sports_leisure", "fashion_sport"]}
+{"id": "Q063", "kind": "product", "question": "Vocês vendem cadeiras de escritório?", "expected_categories": ["office_furniture"]}
+{"id": "Q064", "kind": "product", "question": "¿Tienen repuestos para auto?", "expected_categories": ["auto"]}
+{"id": "Q065", "kind": "product", "question": "¿Venden cámaras de seguridad?", "expected_categories": ["signaling_and_security", "electronics", "cine_photo"]}
+{"id": "Q066", "kind": "product", "question": "Busco una cámara de fotos", "expected_categories": ["cine_photo", "electronics"]}
+{"id": "N001", "kind": "not_catalog", "question": "¿Venden coches?"}
+{"id": "N002", "kind": "not_catalog", "question": "¿Venden entradas de cine?"}
+{"id": "N003", "kind": "not_catalog", "question": "¿Venden criptomonedas?"}
+{"id": "N004", "kind": "not_catalog", "question": "¿Hacen tatuajes?"}
+{"id": "N005", "kind": "not_catalog", "question": "¿Venden armas de fuego?"}
+{"id": "N006", "kind": "not_catalog", "question": "¿Venden seguros de vida?"}
+{"id": "N007", "kind": "not_catalog", "question": "¿Tienen servicio de plomería a domicilio?"}
+{"id": "N008", "kind": "not_catalog", "question": "¿Venden pasajes de avión?"}
+{"id": "N009", "kind": "not_catalog", "question": "¿Venden medicamentos con receta?"}
+{"id": "N010", "kind": "not_catalog", "question": "¿Tienen casas en venta?"}
+{"id": "N011", "kind": "not_catalog", "question": "¿Alquilan departamentos?"}
