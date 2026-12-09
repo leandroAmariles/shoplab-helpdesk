@@ -283,7 +283,7 @@ services:
   # Orquestador conversacional en su propio servicio (LAB-59): SSE chat, citas RAG, memoria, feedback, prompts y trazas.
   # El 8083 del host es solo para depurar.
   chat-service:
-    image: ${CHAT_IMAGE:-ghcr.io/leandroamariles/chat-service:v0.4.4}
+    image: ${CHAT_IMAGE:-ghcr.io/leandroamariles/chat-service:v0.5.0}
     environment:
       POSTGRES_URL: jdbc:postgresql://postgres:5432/chat
       POSTGRES_USER: chat
