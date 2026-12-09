@@ -1,0 +1,255 @@
+# Pruebas HTTP de LAB-38 — reranking con cross-encoder
+#
+# Cómo usarlo (IntelliJ HTTP Client o VS Code REST Client):
+#   1. make rerank-service            -> reranker en {{rerankUrl}} (la primera vez descarga/construye la imagen)
+#   2. chat-service con SHOPLAB_CHAT_RERANK_ENABLED=true y SHOPLAB_CHAT_QUERY_REWRITE_PREVIEW_ENABLED=true
+#      (el preview es interno y está apagado por defecto)
+#   3. Ejecutar de arriba abajo: la parte A prueba el servicio de reranking; la B, el chat.
+#
+# Not covered here (no se alcanzan por HTTP o no son deterministas por HTTP):
+#   - US1 escenario 5 / FR-005: 503 SLHD_RERANK_00003 con el modelo aún cargando — solo ocurre en los primeros segundos
+#     del arranque; lo cubren test_api_health y test_api_rerank. Se puede ver reiniciando el contenedor y llamando
+#     enseguida a GET /health/ready.
+#   - US1 escenario 6 / FR-006: que los logs no contengan texto — se revisa con `docker logs` (ver el caso A12) y lo
+#     cubren test_privacy y CandidateRerankerTests.
+#   - US2 escenarios 3 y 4 / FR-009 / FR-010: citas [n] y filtros de intención dentro de un turno — los verifican
+#     StreamChatRerankTests y las pruebas de enrutamiento por intención; el caso B4 solo muestra las fuentes.
+#   - US3 / FR-017 a FR-019: la comparación se ejecuta con el comando `uv run shoplab-eval rerank-compare`
+#     (ver quickstart.md), no con HTTP.
+#   - FR-007: el contrato se verifica con test_published_contract y test_openapi_contract.
+#   - FR-015: la configuración inválida impide arrancar el chat; lo cubre RerankPropertiesTests.
+
+@rerankUrl = http://127.0.0.1:8087
+@chatUrl = http://127.0.0.1:8080
+@token = <token-de-prueba>
+
+############################################################################################################
+# A. shoplab-rerank-service
+############################################################################################################
+
+### A0 / FR-005 — el servicio está vivo — expects 200 {"status":"UP"}
+GET {{rerankUrl}}/health/live
+
+> {% client.test("live", function() { client.assert(response.status === 200); }); %}
+
+### A1 / FR-005 — listo cuando el modelo está cargado — expects 200 con "model" (503 LOADING si acaba de arrancar)
+GET {{rerankUrl}}/health/ready
+
+### A2 / US1 escenario 1 (FR-001, FR-002) — reordena por puntuación descendente — expects 200; "0" (reembolso) gana a "1" y "2"
+POST {{rerankUrl}}/rerank
+Content-Type: application/json
+
+{
+  "query": "¿Cuánto tarda el reembolso a mi tarjeta?",
+  "candidates": [
+    {"id": "1", "text": "Los envíos a zonas remotas pueden tardar hasta 12 días hábiles en llegar."},
+    {"id": "0", "text": "El reembolso a tarjeta se acredita entre 5 y 10 días hábiles después de aprobada la devolución."},
+    {"id": "2", "text": "La garantía de los electrodomésticos cubre defectos de fabricación durante 12 meses."}
+  ]
+}
+
+> {% client.test("ordenado", function() {
+  client.assert(response.status === 200);
+  var r = response.body.results;
+  client.assert(r[0].id === "0" && r[0].rank === 1);
+  client.assert(r[0].score >= r[1].score && r[1].score >= r[2].score);
+}); %}
+
+### A3 / US1 escenario 2 (FR-001) — topN menor que los candidatos — expects 200 con exactamente 1 resultado
+POST {{rerankUrl}}/rerank
+Content-Type: application/json
+
+{
+  "query": "¿Cuánto tarda el reembolso a mi tarjeta?",
+  "topN": 1,
+  "candidates": [
+    {"id": "1", "text": "Los envíos a zonas remotas pueden tardar hasta 12 días hábiles en llegar."},
+    {"id": "0", "text": "El reembolso a tarjeta se acredita entre 5 y 10 días hábiles después de aprobada la devolución."},
+    {"id": "2", "text": "La garantía de los electrodomésticos cubre defectos de fabricación durante 12 meses."}
+  ]
+}
+
+> {% client.test("topN", function() { client.assert(response.body.results.length === 1); }); %}
+
+### A4 / borde de topN — topN mayor que los candidatos devuelve todos — expects 200 con 2 resultados
+POST {{rerankUrl}}/rerank
+Content-Type: application/json
+
+{
+  "query": "plazo de devolución",
+  "topN": 10,
+  "candidates": [
+    {"id": "a", "text": "Puedes devolver un producto dentro de los 30 días posteriores a la entrega."},
+    {"id": "b", "text": "Aceptamos tarjetas de crédito, débito y boleto bancario."}
+  ]
+}
+
+### A5 / US1 escenario 3 (FR-003) — lista de candidatos vacía — expects 422 SLHD_RERANK_00002
+POST {{rerankUrl}}/rerank
+Content-Type: application/json
+
+{"query": "plazo de devolución", "candidates": []}
+
+### A6 / US1 escenario 3 (FR-003) — pregunta vacía — expects 422 SLHD_RERANK_00002
+POST {{rerankUrl}}/rerank
+Content-Type: application/json
+
+{"query": "   ", "candidates": [{"id": "a", "text": "Texto."}]}
+
+### A7 / FR-003 — identificadores repetidos — expects 422 SLHD_RERANK_00002 (detail nombra el campo, no el valor)
+POST {{rerankUrl}}/rerank
+Content-Type: application/json
+
+{"query": "plazo", "candidates": [{"id": "a", "text": "Uno."}, {"id": "a", "text": "Dos."}]}
+
+### A8 / US1 escenario 3 — límite: 50 candidatos (justo dentro) — expects 200 con 50 resultados
+POST {{rerankUrl}}/rerank
+Content-Type: application/json
+
+{"query": "plazos de envío", "candidates": [{"id":"c0","text":"Texto del fragmento número 0 sobre envíos y plazos."},{"id":"c1","text":"Texto del fragmento número 1 sobre envíos y plazos."},{"id":"c2","text":"Texto del fragmento número 2 sobre envíos y plazos."},{"id":"c3","text":"Texto del fragmento número 3 sobre envíos y plazos."},{"id":"c4","text":"Texto del fragmento número 4 sobre envíos y plazos."},{"id":"c5","text":"Texto del fragmento número 5 sobre envíos y plazos."},{"id":"c6","text":"Texto del fragmento número 6 sobre envíos y plazos."},{"id":"c7","text":"Texto del fragmento número 7 sobre envíos y plazos."},{"id":"c8","text":"Texto del fragmento número 8 sobre envíos y plazos."},{"id":"c9","text":"Texto del fragmento número 9 sobre envíos y plazos."},{"id":"c10","text":"Texto del fragmento número 10 sobre envíos y plazos."},{"id":"c11","text":"Texto del fragmento número 11 sobre envíos y plazos."},{"id":"c12","text":"Texto del fragmento número 12 sobre envíos y plazos."},{"id":"c13","text":"Texto del fragmento número 13 sobre envíos y plazos."},{"id":"c14","text":"Texto del fragmento número 14 sobre envíos y plazos."},{"id":"c15","text":"Texto del fragmento número 15 sobre envíos y plazos."},{"id":"c16","text":"Texto del fragmento número 16 sobre envíos y plazos."},{"id":"c17","text":"Texto del fragmento número 17 sobre envíos y plazos."},{"id":"c18","text":"Texto del fragmento número 18 sobre envíos y plazos."},{"id":"c19","text":"Texto del fragmento número 19 sobre envíos y plazos."},{"id":"c20","text":"Texto del fragmento número 20 sobre envíos y plazos."},{"id":"c21","text":"Texto del fragmento número 21 sobre envíos y plazos."},{"id":"c22","text":"Texto del fragmento número 22 sobre envíos y plazos."},{"id":"c23","text":"Texto del fragmento número 23 sobre envíos y plazos."},{"id":"c24","text":"Texto del fragmento número 24 sobre envíos y plazos."},{"id":"c25","text":"Texto del fragmento número 25 sobre envíos y plazos."},{"id":"c26","text":"Texto del fragmento número 26 sobre envíos y plazos."},{"id":"c27","text":"Texto del fragmento número 27 sobre envíos y plazos."},{"id":"c28","text":"Texto del fragmento número 28 sobre envíos y plazos."},{"id":"c29","text":"Texto del fragmento número 29 sobre envíos y plazos."},{"id":"c30","text":"Texto del fragmento número 30 sobre envíos y plazos."},{"id":"c31","text":"Texto del fragmento número 31 sobre envíos y plazos."},{"id":"c32","text":"Texto del fragmento número 32 sobre envíos y plazos."},{"id":"c33","text":"Texto del fragmento número 33 sobre envíos y plazos."},{"id":"c34","text":"Texto del fragmento número 34 sobre envíos y plazos."},{"id":"c35","text":"Texto del fragmento número 35 sobre envíos y plazos."},{"id":"c36","text":"Texto del fragmento número 36 sobre envíos y plazos."},{"id":"c37","text":"Texto del fragmento número 37 sobre envíos y plazos."},{"id":"c38","text":"Texto del fragmento número 38 sobre envíos y plazos."},{"id":"c39","text":"Texto del fragmento número 39 sobre envíos y plazos."},{"id":"c40","text":"Texto del fragmento número 40 sobre envíos y plazos."},{"id":"c41","text":"Texto del fragmento número 41 sobre envíos y plazos."},{"id":"c42","text":"Texto del fragmento número 42 sobre envíos y plazos."},{"id":"c43","text":"Texto del fragmento número 43 sobre envíos y plazos."},{"id":"c44","text":"Texto del fragmento número 44 sobre envíos y plazos."},{"id":"c45","text":"Texto del fragmento número 45 sobre envíos y plazos."},{"id":"c46","text":"Texto del fragmento número 46 sobre envíos y plazos."},{"id":"c47","text":"Texto del fragmento número 47 sobre envíos y plazos."},{"id":"c48","text":"Texto del fragmento número 48 sobre envíos y plazos."},{"id":"c49","text":"Texto del fragmento número 49 sobre envíos y plazos."}]}
+
+> {% client.test("50 dentro", function() { client.assert(response.status === 200); client.assert(response.body.results.length === 50); }); %}
+
+### A9 / US1 escenario 3 — límite: 51 candidatos (justo fuera) — expects 422 SLHD_RERANK_00002
+POST {{rerankUrl}}/rerank
+Content-Type: application/json
+
+{"query": "plazos de envío", "candidates": [{"id":"c0","text":"Texto del fragmento número 0 sobre envíos y plazos."},{"id":"c1","text":"Texto del fragmento número 1 sobre envíos y plazos."},{"id":"c2","text":"Texto del fragmento número 2 sobre envíos y plazos."},{"id":"c3","text":"Texto del fragmento número 3 sobre envíos y plazos."},{"id":"c4","text":"Texto del fragmento número 4 sobre envíos y plazos."},{"id":"c5","text":"Texto del fragmento número 5 sobre envíos y plazos."},{"id":"c6","text":"Texto del fragmento número 6 sobre envíos y plazos."},{"id":"c7","text":"Texto del fragmento número 7 sobre envíos y plazos."},{"id":"c8","text":"Texto del fragmento número 8 sobre envíos y plazos."},{"id":"c9","text":"Texto del fragmento número 9 sobre envíos y plazos."},{"id":"c10","text":"Texto del fragmento número 10 sobre envíos y plazos."},{"id":"c11","text":"Texto del fragmento número 11 sobre envíos y plazos."},{"id":"c12","text":"Texto del fragmento número 12 sobre envíos y plazos."},{"id":"c13","text":"Texto del fragmento número 13 sobre envíos y plazos."},{"id":"c14","text":"Texto del fragmento número 14 sobre envíos y plazos."},{"id":"c15","text":"Texto del fragmento número 15 sobre envíos y plazos."},{"id":"c16","text":"Texto del fragmento número 16 sobre envíos y plazos."},{"id":"c17","text":"Texto del fragmento número 17 sobre envíos y plazos."},{"id":"c18","text":"Texto del fragmento número 18 sobre envíos y plazos."},{"id":"c19","text":"Texto del fragmento número 19 sobre envíos y plazos."},{"id":"c20","text":"Texto del fragmento número 20 sobre envíos y plazos."},{"id":"c21","text":"Texto del fragmento número 21 sobre envíos y plazos."},{"id":"c22","text":"Texto del fragmento número 22 sobre envíos y plazos."},{"id":"c23","text":"Texto del fragmento número 23 sobre envíos y plazos."},{"id":"c24","text":"Texto del fragmento número 24 sobre envíos y plazos."},{"id":"c25","text":"Texto del fragmento número 25 sobre envíos y plazos."},{"id":"c26","text":"Texto del fragmento número 26 sobre envíos y plazos."},{"id":"c27","text":"Texto del fragmento número 27 sobre envíos y plazos."},{"id":"c28","text":"Texto del fragmento número 28 sobre envíos y plazos."},{"id":"c29","text":"Texto del fragmento número 29 sobre envíos y plazos."},{"id":"c30","text":"Texto del fragmento número 30 sobre envíos y plazos."},{"id":"c31","text":"Texto del fragmento número 31 sobre envíos y plazos."},{"id":"c32","text":"Texto del fragmento número 32 sobre envíos y plazos."},{"id":"c33","text":"Texto del fragmento número 33 sobre envíos y plazos."},{"id":"c34","text":"Texto del fragmento número 34 sobre envíos y plazos."},{"id":"c35","text":"Texto del fragmento número 35 sobre envíos y plazos."},{"id":"c36","text":"Texto del fragmento número 36 sobre envíos y plazos."},{"id":"c37","text":"Texto del fragmento número 37 sobre envíos y plazos."},{"id":"c38","text":"Texto del fragmento número 38 sobre envíos y plazos."},{"id":"c39","text":"Texto del fragmento número 39 sobre envíos y plazos."},{"id":"c40","text":"Texto del fragmento número 40 sobre envíos y plazos."},{"id":"c41","text":"Texto del fragmento número 41 sobre envíos y plazos."},{"id":"c42","text":"Texto del fragmento número 42 sobre envíos y plazos."},{"id":"c43","text":"Texto del fragmento número 43 sobre envíos y plazos."},{"id":"c44","text":"Texto del fragmento número 44 sobre envíos y plazos."},{"id":"c45","text":"Texto del fragmento número 45 sobre envíos y plazos."},{"id":"c46","text":"Texto del fragmento número 46 sobre envíos y plazos."},{"id":"c47","text":"Texto del fragmento número 47 sobre envíos y plazos."},{"id":"c48","text":"Texto del fragmento número 48 sobre envíos y plazos."},{"id":"c49","text":"Texto del fragmento número 49 sobre envíos y plazos."},{"id":"c50","text":"Texto del fragmento número 50 sobre envíos y plazos."}]}
+
+> {% client.test("51 fuera", function() { client.assert(response.status === 422); client.assert(response.body.code === "SLHD_RERANK_00002"); }); %}
+
+### A10 / US1 escenario 4 (FR-004) — misma puntuación conserva el orden de llegada — expects 200; "z" antes que "y"
+POST {{rerankUrl}}/rerank
+Content-Type: application/json
+
+{
+  "query": "plazo de devolución",
+  "candidates": [
+    {"id": "z", "text": "Puedes devolver un producto dentro de los 30 días."},
+    {"id": "y", "text": "Puedes devolver un producto dentro de los 30 días."}
+  ]
+}
+
+> {% client.test("estable", function() { client.assert(response.body.results[0].id === "z"); }); %}
+
+### A11 / FR-004 — determinismo: repetir A2 devuelve las mismas puntuaciones — expects 200 y los mismos score que A2
+POST {{rerankUrl}}/rerank
+Content-Type: application/json
+
+{
+  "query": "¿Cuánto tarda el reembolso a mi tarjeta?",
+  "candidates": [
+    {"id": "1", "text": "Los envíos a zonas remotas pueden tardar hasta 12 días hábiles en llegar."},
+    {"id": "0", "text": "El reembolso a tarjeta se acredita entre 5 y 10 días hábiles después de aprobada la devolución."},
+    {"id": "2", "text": "La garantía de los electrodomésticos cubre defectos de fabricación durante 12 meses."}
+  ]
+}
+
+### A12 / US1 escenario 6 (FR-006) — las métricas no contienen texto — expects 200; buscar "reembolso" en el cuerpo: 0 coincidencias
+GET {{rerankUrl}}/metrics
+
+############################################################################################################
+# B. chat-service (preview de recuperación y turno completo)
+############################################################################################################
+
+### B1 / US3 escenario 1 y US2 escenario 5 — sin la bandera `rerank` el preview es el de antes (LAB-37) — expects 200, reranked=false, candidates=0
+POST {{chatUrl}}/api/v1/chat/retrieval-preview
+Content-Type: application/json
+
+{"question": "¿Cuánto tarda el reembolso a mi tarjeta?", "limit": 5, "searchMode": "HYBRID"}
+
+> {% client.test("sin rerank", function() {
+  client.assert(response.status === 200);
+  client.assert(response.body.reranked === false);
+  client.assert(response.body.candidates === 0);
+  client.assert(response.body.hits.length <= 5);
+}); %}
+
+### B2 / US2 escenario 1 (FR-008) — con `rerank`: 20 candidatos → los 5 mejores — expects 200, reranked=true, candidates<=20, hits<=5
+POST {{chatUrl}}/api/v1/chat/retrieval-preview
+Content-Type: application/json
+
+{"question": "¿Cuánto tarda el reembolso a mi tarjeta?", "limit": 5, "searchMode": "HYBRID", "rerank": true}
+
+> {% client.test("con rerank", function() {
+  client.assert(response.status === 200);
+  client.assert(response.body.reranked === true);
+  client.assert(response.body.candidates <= 20);
+  client.assert(response.body.hits.length <= 5);
+  client.assert(response.body.rerankMillis < 2000);
+}); %}
+
+### B3 / US2 escenario 6 — menos candidatos que el grupo final: limit mayor que los candidatos — expects 200 sin error ni fragmentos inexistentes
+POST {{chatUrl}}/api/v1/chat/retrieval-preview
+Content-Type: application/json
+
+{"question": "garantía de una licuadora", "limit": 20, "searchMode": "HYBRID", "rerank": true}
+
+### B4 / US2 escenario 1 y 3 (FR-008, FR-010) — turno completo con reranking activo — expects 200 text/event-stream; evento `sources` con 5 fuentes como máximo y sin duplicados
+POST {{chatUrl}}/api/chat
+Content-Type: application/json
+Accept: text/event-stream
+Authorization: Bearer {{token}}
+
+{"message": "¿Cuánto tarda el reembolso a mi tarjeta?"}
+
+### B5 / US2 escenario 7 (FR-012) — mensaje de cortesía: sin recuperación ni reranking — expects 200; sin evento `sources` y `shoplab_chat_rerank_duration` no aumenta en /actuator/prometheus
+POST {{chatUrl}}/api/chat
+Content-Type: application/json
+Accept: text/event-stream
+Authorization: Bearer {{token}}
+
+{"message": "hola, ¿cómo estás?"}
+
+### B6 / US2 escenario 2 (FR-008) — seguimiento reescrito: el reranker recibe la pregunta original, no la reformulación — expects 200 con reranked=true
+POST {{chatUrl}}/api/v1/chat/retrieval-preview
+Content-Type: application/json
+
+{
+  "question": "¿y si es internacional?",
+  "history": [{"question": "¿Cuánto tarda el envío?", "answer": "De 3 a 5 días hábiles."}],
+  "limit": 5,
+  "searchMode": "HYBRID",
+  "rerank": true
+}
+
+### B7 / US4 escenario 3 (FR-016) — las métricas del paso existen — expects 200; buscar shoplab_chat_rerank_duration_seconds{outcome="ok"}, shoplab_chat_rerank_candidates y shoplab_chat_rerank_delivered
+GET {{chatUrl}}/actuator/prometheus
+
+### B8 / US4 escenario 5 — los ajustes publicados informan el top final — expects 200; topK = 5 con el reranking activo
+GET {{chatUrl}}/api/assistant/settings
+
+############################################################################################################
+# C. Degradación (secuencia: ejecutar C1, parar el reranker, ejecutar C2 y C3, volver a levantarlo)
+############################################################################################################
+
+### C1 / US4 escenario 1 — línea base con el reranker vivo — expects 200 y reranked=true
+POST {{chatUrl}}/api/v1/chat/retrieval-preview
+Content-Type: application/json
+
+{"question": "plazo de devolución de un producto", "limit": 5, "rerank": true}
+
+# Paso manual: docker stop rerank-t   (o `docker compose --profile rerank stop rerank-service`)
+
+### C2 / US4 escenarios 1 y 4 (FR-013, FR-014, SC-003) — reranker caído — expects 200; reranked=false, rerankFallbackReason=UNAVAILABLE, hits<=5, rerankMillis pequeño (sin esperar el tiempo límite)
+POST {{chatUrl}}/api/v1/chat/retrieval-preview
+Content-Type: application/json
+
+{"question": "plazo de devolución de un producto", "limit": 5, "rerank": true}
+
+> {% client.test("degrada", function() {
+  client.assert(response.status === 200);
+  client.assert(response.body.reranked === false);
+  client.assert(response.body.rerankFallbackReason === "UNAVAILABLE");
+  client.assert(response.body.hits.length > 0 && response.body.hits.length <= 5);
+}); %}
+
+### C3 / US4 escenario 1 (SC-003) — el turno completo responde con fuentes aunque el reranker esté caído — expects 200 text/event-stream con evento `sources` y sin evento `error`
+POST {{chatUrl}}/api/chat
+Content-Type: application/json
+Accept: text/event-stream
+Authorization: Bearer {{token}}
+
+{"message": "plazo de devolución de un producto"}
+
+# Paso manual: docker start rerank-t   (y esperar a GET {{rerankUrl}}/health/ready = 200)

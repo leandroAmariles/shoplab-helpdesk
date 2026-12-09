@@ -89,7 +89,7 @@ Este documento define la topología oficial, las fronteras de datos y los protoc
   - `POST /api/documents`: Registro y carga de documentos en el corpus.
   - `GET /api/documents`: Listado y estado de indexación.
   - `GET /actuator/health`, `GET /actuator/prometheus`.
-- **Previsto, todavía no existe**: reranking (F3), servidor MCP con
+- **Previsto, todavía no existe**: servidor MCP con
   `search_knowledge_base`, y los eventos Kafka `retrieval.document.indexed` (produce) e `ingest.document.parsed`
   (consume, LAB-47).
 - **Dependencias**: `ingest` por HTTP, `catalog-service` por HTTP (`GET /api/catalog/products`), el gateway de modelos (`embeddings`, `bge-m3`) y su PostgreSQL.
@@ -132,6 +132,23 @@ Este documento define la topología oficial, las fronteras de datos y los protoc
   `GET /health/live`, `GET /health/ready`, `GET /metrics`. Puerto local 8086.
 - **Previsto, todavía no existe**: consumo desde `chat-service` (LAB-121).
 - **Dependencias**: registro de modelos MLflow.
+
+---
+
+### 3.3 ter. `rerank-service` (Reranking con cross-encoder)
+
+- **Estado**: en local desde LAB-38 ([ADR-0040](adr/0040-servicio-de-reranking-cross-encoder.md)), perfil `rerank` de
+  compose; el despliegue en el clúster es de LAB-123. El chat lo usa solo con `shoplab.chat.rerank.enabled=true`
+  (apagado por defecto).
+- **Repositorio**: `shoplab-rerank-service` (Python / FastAPI).
+- **Contexto delimitado**: reordenar por relevancia los fragmentos candidatos de una pregunta con el cross-encoder
+  `mmarco-mMiniLMv2-L12-H384-v1`. No guarda datos ni textos, no busca y no aplica umbrales.
+- **Base de datos**: ninguna.
+- **APIs expuestas** (contrato en `shoplab-contracts`, `openapi/rerank/v1`): `POST /rerank`, `GET /health/live`,
+  `GET /health/ready`, `GET /metrics`. Puerto local 8087.
+- **Dependencias**: ninguna en ejecución (los pesos del modelo van dentro de la imagen).
+- **Consumidores**: `chat-service` (pide 20 candidatos a la búsqueda, conserva los 5 mejores; si el reranker no responde en
+  2 s mantiene el orden de la búsqueda).
 
 ---
 

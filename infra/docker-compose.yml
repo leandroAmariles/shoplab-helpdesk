@@ -18,6 +18,9 @@
 #                  loopback). Activar: --profile mlops up -d --wait mlflow.
 #                  Incluye `ml-service` (LAB-120): inferencia del clasificador de intencion en http://localhost:8086,
 #                  construido desde el repositorio hermano shoplab-ml-service. Activar: `make ml-service`.
+#   rerank         `rerank-service` (LAB-38): reordena con un cross-encoder los candidatos que recupera el chat, en
+#                  http://localhost:8087, construido desde el repositorio hermano shoplab-rerank-service.
+#                  Activar: `make rerank-service`. El chat lo usa solo con SHOPLAB_CHAT_RERANK_ENABLED=true.
 #   kafka          reservado, sin servicios todavia (F4).
 # Activar un perfil reservado no produce error: `--profile <nombre>`.
 # GPU NVIDIA opcional: anadir `-f infra/docker-compose.gpu.yml`.
@@ -278,7 +281,7 @@ services:
   # Orquestador conversacional en su propio servicio (LAB-59): SSE chat, citas RAG, memoria, feedback, prompts y trazas.
   # El 8083 del host es solo para depurar.
   chat-service:
-    image: ${CHAT_IMAGE:-ghcr.io/leandroamariles/chat-service:v0.4.1}
+    image: ${CHAT_IMAGE:-ghcr.io/leandroamariles/chat-service:v0.4.4}
     environment:
       POSTGRES_URL: jdbc:postgresql://postgres:5432/chat
       POSTGRES_USER: chat
@@ -288,6 +291,14 @@ services:
       SHOPLAB_RETRIEVAL_CLIENT_BASE_URL: http://retrieval-service:8080
       SHOPLAB_CHAT_INTENT_ROUTING_ENABLED: ${SHOPLAB_CHAT_INTENT_ROUTING_ENABLED:-true}
       SHOPLAB_CHAT_RAG_SEARCH_MODE: ${SHOPLAB_CHAT_RAG_SEARCH_MODE:-vector}
+      # Reranking (LAB-38): apagado por defecto; con `make rerank-service` levantado y ENABLED=true reordena 20 -> 5.
+      SHOPLAB_CHAT_RERANK_ENABLED: ${SHOPLAB_CHAT_RERANK_ENABLED:-false}
+      SHOPLAB_CHAT_RERANK_BASE_URL: ${SHOPLAB_CHAT_RERANK_BASE_URL:-http://rerank-service:8000}
+      SHOPLAB_CHAT_RERANK_CANDIDATE_POOL_SIZE: ${SHOPLAB_CHAT_RERANK_CANDIDATE_POOL_SIZE:-20}
+      SHOPLAB_CHAT_RERANK_FINAL_TOP_K: ${SHOPLAB_CHAT_RERANK_FINAL_TOP_K:-5}
+      SHOPLAB_CHAT_RERANK_TIMEOUT: ${SHOPLAB_CHAT_RERANK_TIMEOUT:-2s}
+      # Endpoint interno que usa `shoplab-eval` para medir antes/despues (LAB-37, LAB-38). Solo para evaluar.
+      SHOPLAB_CHAT_QUERY_REWRITE_PREVIEW_ENABLED: ${SHOPLAB_CHAT_QUERY_REWRITE_PREVIEW_ENABLED:-false}
       SHOPLAB_CHAT_PROMPTS_ENABLED: ${SHOPLAB_CHAT_PROMPTS_ENABLED:-false}
       SHOPLAB_CHAT_PROMPTS_BASE_URL: ${SHOPLAB_CHAT_PROMPTS_BASE_URL:-http://langfuse-web:3000}
       SHOPLAB_CHAT_PROMPTS_OVERRIDE_TOKEN: ${SHOPLAB_CHAT_PROMPTS_OVERRIDE_TOKEN:-}
@@ -316,7 +327,7 @@ services:
 
   # Historial de ejecuciones de evaluacion y admin-eval en su propio servicio (LAB-130). El 8084 del host es para depurar.
   eval-service:
-    image: ${EVAL_IMAGE:-ghcr.io/leandroamariles/eval-service:v0.1.0}
+    image: ${EVAL_IMAGE:-ghcr.io/leandroamariles/eval-service:v0.1.1}
     environment:
       POSTGRES_URL: jdbc:postgresql://postgres:5432/eval
       POSTGRES_USER: eval
@@ -730,6 +741,27 @@ services:
         condition: service_healthy
     healthcheck:
       # Vida, no disponibilidad: sin `champion` el contenedor esta sano y reintenta. `/health/ready` dice si clasifica.
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/live', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+
+  # Reranking con cross-encoder (LAB-38). Los pesos del modelo van dentro de la imagen: no descarga nada al arrancar.
+  rerank-service:
+    image: ${RERANK_SERVICE_IMAGE:-shoplab-rerank-service:local}
+    build:
+      context: ${RERANK_SERVICE_CONTEXT:-../../shoplab-rerank-service}
+    profiles: [rerank]
+    ports:
+      - "127.0.0.1:${RERANK_SERVICE_PORT:-8087}:8000"
+    healthcheck:
+      # Vida, no disponibilidad: `/health/ready` dice si el modelo ya esta cargado (unos 10 s).
       test:
         - CMD
         - python
