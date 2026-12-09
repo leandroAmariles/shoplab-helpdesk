@@ -281,7 +281,7 @@ services:
   # Orquestador conversacional en su propio servicio (LAB-59): SSE chat, citas RAG, memoria, feedback, prompts y trazas.
   # El 8083 del host es solo para depurar.
   chat-service:
-    image: ${CHAT_IMAGE:-ghcr.io/leandroamariles/chat-service:v0.4.1}
+    image: ${CHAT_IMAGE:-ghcr.io/leandroamariles/chat-service:v0.4.4}
     environment:
       POSTGRES_URL: jdbc:postgresql://postgres:5432/chat
       POSTGRES_USER: chat
@@ -327,7 +327,7 @@ services:
 
   # Historial de ejecuciones de evaluacion y admin-eval en su propio servicio (LAB-130). El 8084 del host es para depurar.
   eval-service:
-    image: ${EVAL_IMAGE:-ghcr.io/leandroamariles/eval-service:v0.1.0}
+    image: ${EVAL_IMAGE:-ghcr.io/leandroamariles/eval-service:v0.1.1}
     environment:
       POSTGRES_URL: jdbc:postgresql://postgres:5432/eval
       POSTGRES_USER: eval
