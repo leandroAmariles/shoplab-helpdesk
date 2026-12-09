@@ -1,8 +1,11 @@
 # Validación de LAB-38 — reranking con cross-encoder
 
-Fecha: 2026-12-09. Rama `feature/LAB-38-cross-encoder-reranking` en los cinco repositorios. PR abiertos: shoplab-contracts#32,
-shoplab-rerank-service#1 (repo nuevo, `main` solo con un commit de arranque), shoplab-chat-service#27, shoplab-eval#14 y
-shoplab-helpdesk#241. Ninguno fusionado; el CI de los repos aún no se ha revisado.
+Fecha: 2026-12-09. Los cinco PR están fusionados (2026-12-09): shoplab-contracts#32, shoplab-rerank-service#1 (repo nuevo),
+shoplab-eval#14, shoplab-helpdesk#241 y shoplab-chat-service#27.
+
+Releases: `shoplab-rerank-service` **v0.1.0** (primer tag; confirmado por la persona, yo no comprobé su contenido),
+`shoplab-eval` v1.1.0 y `shoplab-helpdesk` v0.37.0. Al momento de escribir esto siguen abiertos los PR de release de
+`shoplab-chat-service` (0.5.0, #28) y `shoplab-contracts` (1.9.0, #31), así que esos dos cambios aún no tienen tag.
 
 ## Resultado en una línea
 
@@ -18,13 +21,16 @@ completo con el dataset golden. Por eso **el reranking sigue apagado por defecto
 | `shoplab-rerank-service` | `uv run pytest` | 71 pasan, cobertura 98,4 % (mínimo 80); 4 pruebas con modelo real (opt-in) también pasan con `RERANK_REAL_MODEL=1` |
 | `shoplab-chat-service` | `./mvnw verify` (sin `ChatStreamContractTests`, ver nota) | 1196 pruebas pasan, JaCoCo "all coverage checks met", Checkstyle y PMD sin violaciones; después añadí `RerankNonBlockingTests` (BlockHound, 2 pruebas) que pasan y con Checkstyle limpio, sin volver a correr el `verify` completo |
 | `shoplab-eval` | `uv run ruff check . && uv run pytest` | 690 pasan, cobertura 96,9 % |
-| `shoplab-contracts` | `scripts/check-openapi-compatibility.sh` | **no se pudo ejecutar**: la máquina no tiene `oasdiff` ni `go` y no puede escribir en `/usr/local/bin`. El archivo `openapi/rerank/v1/rerank-api.yaml` es nuevo (cambio aditivo) y `test_published_contract` verifica en el servicio que el YAML coincide con la API generada |
+| `shoplab-contracts` | `scripts/check-openapi-compatibility.sh` | no corre en mi máquina (sin `oasdiff` ni `go`); validé el YAML con `oasdiff` 1.11.7 en un contenedor Linux. **En el CI de #32 el job `OpenAPI Compatibility (oasdiff)` pasó.** `test_published_contract` verifica en el servicio que el YAML coincide con la API generada |
+| CI de los PR | rerank-service#1 `ci / verify` y eval#14 `ci / verify` | pasaron |
+| CI de los PR | chat-service#27 `pipeline / verify` | primera ejecución: 1200 pruebas sin fallos (incluida `ChatStreamContractTests`); falló solo Qodana por un `@Serial` que faltaba en `CandidateReranker`, corregido en `3bc0531`. No vi el resultado del CI tras ese arreglo; el PR se fusionó después. Los 20 "Java sanity" de Qodana ya aparecen en `main` y no hacen fallar el job |
+| CI de los PR | helpdesk#241 `compose-images` | falló al principio por un desajuste previo de versiones entre `docker-compose.yml` y `dev` (chat `v0.4.1`→`v0.4.4`, eval-service `v0.1.0`→`v0.1.1`, alineadas en este PR); pasó después |
 | `shoplab-chat-service` | SC-005: pruebas vigentes con el reranking apagado | pasan; las únicas ediciones a pruebas existentes añaden beans/atributos nuevos en `RetrievalPreviewControllerTest` y `AssistantSettingsApiAdapterTests`, sin cambiar expectativas |
 
 **Nota — `ChatStreamContractTests`**: en este *worktree* falla antes y después de mis cambios porque `core.autocrlf=true`
 deja `src/test/resources/chat/golden-stream.txt` con CRLF mientras el índice tiene LF; en el checkout principal
 (`shoplab-chat-service`, LF) pasa. Con el archivo normalizado a LF también pasa con mis cambios. No lo modifiqué en el
-repositorio. En CI (Linux) no ocurre.
+repositorio. En CI (Linux) pasa.
 
 ## Latencia (SC-002) — medida
 
@@ -51,9 +57,9 @@ asignados (pendiente en LAB-123). **No se midió la latencia de la recuperación
 2. **Pasos 3 y 4 del `quickstart.md`** (chat real con reranker caído y comparación) por el mismo motivo. Los pasos 1 y 2 sí:
    el contenedor `rerank-t` responde a `/health/ready` y `/rerank` (ver tabla de latencia). `requests.http` quedó escrito, pero
    solo la parte A (servicio de reranking) se puede ejecutar sin el chat de esta rama.
-3. **`oasdiff`** (arriba).
-4. **Imagen del servicio construida con el `Dockerfile` final en CI**: se construyó y probó en local; el workflow de CI del
-   repositorio nuevo no ha corrido nunca (no hay repositorio remoto).
+3. ~~`oasdiff`~~: resuelto, pasó en el CI de shoplab-contracts#32 (arriba).
+4. **Imagen del servicio**: se construyó y probó en local. El CI de `rerank-service` corre con `publish-image: false`, como
+   `ml-service`: no se construye ni se publica la imagen en CI hasta LAB-123.
 
 ## Decisión sobre activarlo por defecto
 
@@ -69,9 +75,22 @@ cd ../shoplab-eval && uv run shoplab-eval rerank-compare --chat-url http://127.0
 Si `hit_rate@5` o `MRR` empeoran, se cambia de modelo por configuración (`RERANK_MODEL_NAME` / `RERANK_MODEL_REVISION`) y se
 registra en ADR-0040. El comando termina con código 1 si algún caso no pasó por el reranker.
 
-## Pendiente fuera de mi alcance (necesita a la persona)
+## Release de `shoplab-rerank-service` (cómo se llegó al primer tag)
 
-- Fusionar en orden: shoplab-contracts#32 y shoplab-rerank-service#1, después chat-service#27 y eval#14 (configurar antes el token de release-please del repo nuevo).
-- Ejecutar `rerank-compare` con el stack completo y completar la sección "Resultado" de este archivo.
-- Validar el primer tag/release de `shoplab-rerank-service` (release-please arranca en `0.0.0`).
-- Despliegue en el clúster (LAB-123): imagen en GHCR, límites de CPU, réplicas.
+El workflow `release-please` de `main` falló dos veces por causas de configuración del repo nuevo, no del código:
+
+1. Faltaba el secreto `RELEASE_PLEASE_TOKEN` (los demás repos lo tienen): el paso de guarda del workflow falla con un mensaje claro.
+2. Con el secreto puesto, release-please falló con 403 `Resource not accessible by personal access token` al crear la rama
+   `release-please--branches--main`: el PAT, de tipo fine-grained, no incluía el repositorio nuevo. Se añadió el repo al token
+   (Contents y Pull requests en escritura) y el workflow se relanzó; resultado: `v0.1.0`.
+
+Para el siguiente servicio nuevo: crear el secreto **y** añadir el repo al PAT antes de fusionar el primer PR.
+
+## Pendiente
+
+- Ejecutar `rerank-compare` con el stack completo (chat con `SHOPLAB_CHAT_RERANK_ENABLED=true`, retrieval, base de datos y
+  gateway) y completar este archivo con recall@k, hit_rate@k, MRR y las latencias de ambos modos. **Sin eso el reranking sigue
+  apagado por defecto y no hay evidencia de que mejore la búsqueda.**
+- Fusionar los PR de release de `shoplab-chat-service` (#28) y `shoplab-contracts` (#31) para tener el tag que valida esos cambios.
+- Despliegue en el clúster (LAB-123): base y overlay `dev` en `shoplab-infra/k8s/`, imagen en GHCR, límites de CPU, réplicas.
+- Cerrar LAB-38 en Jira solo con confirmación expresa de la persona.
