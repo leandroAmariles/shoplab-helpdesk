@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.37.0](https://github.com/leandroAmariles/shoplab-helpdesk/compare/v0.36.2...v0.37.0) (2026-12-09)
+
+
+### Features
+
+* **rerank:** [LAB-38] add the cross-encoder reranking spec, ADR and local profile ([#241](https://github.com/leandroAmariles/shoplab-helpdesk/issues/241)) ([9e1a2a6](https://github.com/leandroAmariles/shoplab-helpdesk/commit/9e1a2a6fcbd2ae064b55a89c7006b31c1e96f78c))
+
 ## [0.36.2](https://github.com/leandroAmariles/shoplab-helpdesk/compare/v0.36.1...v0.36.2) (2026-12-07)
 
 
