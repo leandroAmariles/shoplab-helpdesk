@@ -130,8 +130,11 @@ Este documento define la topología oficial, las fronteras de datos y los protoc
 - **Base de datos**: ninguna.
 - **APIs expuestas** (contrato en `shoplab-contracts`, `openapi/ml/v1`): `POST /v1/intent`, `POST /admin/reload`,
   `GET /health/live`, `GET /health/ready`, `GET /metrics`. Puerto local 8086.
-- **Previsto, todavía no existe**: consumo desde `chat-service` (LAB-121).
-- **Dependencias**: registro de modelos MLflow.
+- **Consumo**: `chat-service` (LAB-121) lo llama con `POST /v1/intent` cuando `SHOPLAB_CHAT_INTENT_ROUTING_CLASSIFIER=model`
+  (por defecto `rules`), con `SHOPLAB_CHAT_INTENT_ROUTING_MODEL_BASE_URL` (por defecto `http://ml-service:8000`) y un umbral
+  opcional `SHOPLAB_CHAT_INTENT_ROUTING_MODEL_CONFIDENCE_THRESHOLD`. Una llamada por turno, 200 ms de límite, sin reintentos; si
+  no responde el chat busca sin filtro y no falla. El chat arranca sin él (no hay `depends_on`).
+- **Dependencias**: registro de modelos MLflow. Quien lo consume depende de él solo si lo configura (`chat-service`, LAB-121).
 
 ---
 

@@ -279,8 +279,8 @@ no se usa para completar la búsqueda de la pregunta siguiente («hola» no cont
 ## Filtros por metadatos según la intención (LAB-36)
 
 Tras descartar las cortesías, el chat clasifica la intención de la pregunta con un clasificador determinista en español y
-portugués (`RuleBasedIntentClassifier`, detrás del puerto `IntentClassifierPort`, que LAB-121 sustituirá por `ml-service`) y
-busca solo donde corresponde. El contrato SSE (`sources`, `token`, `done`, `error`) y las citas `[n]` no cambian.
+portugués (`RuleBasedIntentClassifier`, detrás del puerto `IntentClassifierPort`; con `…_CLASSIFIER=model` lo hace
+`ml-service`, ver más abajo) y busca solo donde corresponde. El contrato SSE (`sources`, `token`, `done`, `error`) y las citas `[n]` no cambian.
 
 | Intención | Qué busca | Filtros | Umbral de similitud |
 |---|---|---|---|
@@ -307,6 +307,33 @@ busca solo donde corresponde. El contrato SSE (`sources`, `token`, `done`, `erro
   `retrieval_search_filter_validation_errors_total{reason}` en `retrieval-service`. Ninguna lleva texto del cliente. En Langfuse
   la traza añade `intent`, `intent_confidence`, `intent_classifier` e `intent_fallback`, y el span `retrieval` añade
   `filter_source_type`, `filter_applied` y `filter_relaxed`. Especificación: `specs/LAB-36-intent-metadata-filters/`.
+
+### Clasificador de intención con `ml-service` (LAB-121)
+
+El mismo puerto tiene un segundo adaptador, `HttpIntentClassifierClient`, que consume `POST /v1/intent` de `ml-service`
+(modelo `champion` de MLflow). Se elige con `shoplab.chat.intent-routing.classifier`; por defecto sigue siendo `rules` hasta
+que `shoplab-eval intent-compare` (`make intent-compare`) decida lo contrario (`specs/LAB-121-intent-classifier-routing/validation.md`).
+
+| Variable / propiedad | Por defecto | Efecto |
+|---|---|---|
+| `SHOPLAB_CHAT_INTENT_ROUTING_CLASSIFIER` / `…classifier` | `rules` | `rules` o `model`. Cualquier otro valor impide arrancar y el mensaje nombra la propiedad |
+| `SHOPLAB_CHAT_INTENT_ROUTING_MODEL_BASE_URL` | `http://ml-service:8000` | URL absoluta de `ml-service`; obligatoria si el clasificador es `model` |
+| `SHOPLAB_CHAT_INTENT_ROUTING_MODEL_CONFIDENCE_THRESHOLD` | vacío | Umbral propio del modelo (0–1); vacío usa el común `…_CONFIDENCE_THRESHOLD` (`0.60`) |
+
+- **Una llamada por turno.** Se envían en un lote el mensaje y la última pregunta real; la respuesta da la intención de ambos
+  (el cambio de tema usa la de la pregunta anterior). Sin reintentos.
+- **Clases del modelo.** `politica`, `producto` y `pedido` pasan a `POLICY`, `PRODUCT` y `ORDER`; el modelo no extrae filtros, así
+  que temas, categoría, precio y stock salen del mismo extractor determinista que usan las reglas. `escalado` y `charla` no tienen
+  filtro: el turno busca sin filtro (`fallback=unmapped_class`) y la clase predicha queda en la traza.
+- **Degradación sin error.** `ml-service` sin modelo (`503`), inalcanzable, lento (`classifier-timeout`, 200 ms), con una
+  respuesta fuera de contrato o con confianza bajo el umbral termina en la búsqueda sin filtro de siempre, nunca en un error del
+  chat. Volver a las reglas es poner `rules` y reiniciar.
+- **Observabilidad.** Además de lo de LAB-36: `shoplab_chat_intent_classifier_calls_total{result}` (`ok`, `timeout`, `not_ready`,
+  `rejected`, `server_error`, `invalid_response`, `error`), la etiqueta `classifier` en la duración y `outcome=fallback_unmapped_class`
+  en el contador. La traza añade `intent_model_version` e `intent_predicted` solo si el modelo respondió. Ninguna lleva texto.
+- **Medición.** Con `shoplab.chat.query-rewrite.preview-enabled=true`, `POST /api/v1/chat/retrieval-preview` acepta `classifier`
+  (`none`, `rules`, `model`, `llm`) y devuelve el bloque `intent`; la variante `llm` solo existe ahí y nunca es un proveedor de
+  producción.
 
 ## Feedback 👍/👎 en cada respuesta y promoción a golden (LAB-33)
 

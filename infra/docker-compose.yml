@@ -18,6 +18,8 @@
 #                  loopback). Activar: --profile mlops up -d --wait mlflow.
 #                  Incluye `ml-service` (LAB-120): inferencia del clasificador de intencion en http://localhost:8086,
 #                  construido desde el repositorio hermano shoplab-ml-service. Activar: `make ml-service`.
+#                  El chat lo usa solo con SHOPLAB_CHAT_INTENT_ROUTING_CLASSIFIER=model (LAB-121; por defecto `rules`).
+#                  No hay `depends_on`: el chat arranca sin ml-service y, si falta, cada turno busca sin filtro.
 #   rerank         `rerank-service` (LAB-38): reordena con un cross-encoder los candidatos que recupera el chat, en
 #                  http://localhost:8087, construido desde el repositorio hermano shoplab-rerank-service.
 #                  Activar: `make rerank-service`. El chat lo usa solo con SHOPLAB_CHAT_RERANK_ENABLED=true.
@@ -290,6 +292,11 @@ services:
       SPRING_AI_OPENAI_API_KEY: ${LITELLM_KEY_CHAT:-sk-shoplab-chat-local}
       SHOPLAB_RETRIEVAL_CLIENT_BASE_URL: http://retrieval-service:8080
       SHOPLAB_CHAT_INTENT_ROUTING_ENABLED: ${SHOPLAB_CHAT_INTENT_ROUTING_ENABLED:-true}
+      # Clasificador de intencion (LAB-121): `rules` (LAB-36) o `model` (ml-service, `make ml-service`). Si ml-service no
+      # responde, el turno busca sin filtro. El umbral vacio usa el comun (`confidence-threshold`, 0.60).
+      SHOPLAB_CHAT_INTENT_ROUTING_CLASSIFIER: ${SHOPLAB_CHAT_INTENT_ROUTING_CLASSIFIER:-rules}
+      SHOPLAB_CHAT_INTENT_ROUTING_MODEL_BASE_URL: ${SHOPLAB_CHAT_INTENT_ROUTING_MODEL_BASE_URL:-http://ml-service:8000}
+      SHOPLAB_CHAT_INTENT_ROUTING_MODEL_CONFIDENCE_THRESHOLD: ${SHOPLAB_CHAT_INTENT_ROUTING_MODEL_CONFIDENCE_THRESHOLD:-}
       SHOPLAB_CHAT_RAG_SEARCH_MODE: ${SHOPLAB_CHAT_RAG_SEARCH_MODE:-vector}
       # Reranking (LAB-38): apagado por defecto; con `make rerank-service` levantado y ENABLED=true reordena 20 -> 5.
       SHOPLAB_CHAT_RERANK_ENABLED: ${SHOPLAB_CHAT_RERANK_ENABLED:-false}
