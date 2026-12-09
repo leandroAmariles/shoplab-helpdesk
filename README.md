@@ -90,13 +90,24 @@ clúster y se usan por sus túneles:
 ```bash
 cp infra/.env.example infra/.env
 make up     # PostgreSQL, Ollama (puerto 11434, GPU si la hay), clúster y túneles: http://shoplab.localtest.me:8080
+make seed   # carga los documentos de data/kb y sincroniza el catálogo de productos con el índice de búsqueda
 make down   # cierra los túneles y detiene todo; no borra volúmenes
 ```
+`make seed` hay que ejecutarlo tras crear un entorno nuevo (o tras `make destroy`): sin él, la búsqueda de productos devuelve
+`results: []`. Muestra el avance de la sincronización y falla con un mensaje claro si no termina en `COMPLETED`. Tarda unos
+**11 minutos la primera vez con GPU** (varias veces más en CPU: sube `CATALOG_SYNC_TIMEOUT`, 3600 s por defecto) y unos
+**1,5 minutos al repetirlo**, porque no recalcula lo que no cambió. Si lo interrumpes, la sincronización sigue en el servidor:
+volver a ejecutarlo espera a la que está en marcha.
 
 Sin clúster, `make up-all` arranca todos los servicios con imágenes preconstruidas publicadas en GHCR con versiones fijadas en `.env` (prohibido `:latest`):
 ```bash
 cp infra/.env.example infra/.env
 make up-all
+```
+En un entorno nuevo la búsqueda de productos empieza vacía: sincroniza el catálogo con el índice (mismo paso y mismos tiempos que
+`make seed` más arriba) desde `shoplab-infra`, apuntando al gateway:
+```bash
+INGRESS_PORT=8080 bash ../shoplab-infra/scripts/catalog-sync.sh
 ```
 
 Las imágenes de ShopLab usan las versiones que `shoplab-infra` declara para dev. `make check-images` lo comprueba (en
