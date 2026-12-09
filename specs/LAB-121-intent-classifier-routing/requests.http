@@ -1,0 +1,208 @@
+### LAB-121 - Enrutado del chat con el clasificador de intencion
+###
+### Casos de prueba de la logica de negocio de la spec (IntelliJ HTTP Client / VS Code REST Client).
+### Requisitos: stack local con `make up`, el golden indexado, `make ml-service` con un modelo `champion` promovido y el chat con
+###   SHOPLAB_CHAT_QUERY_REWRITE_PREVIEW_ENABLED=true (vista previa) y, para los turnos de `/api/chat`, con
+###   SHOPLAB_CHAT_INTENT_ROUTING_CLASSIFIER=model.
+### La vista previa (`/api/v1/chat/retrieval-preview`) acepta `classifier` aunque el chat este con `rules`: cada peticion
+### elige su variante. Los turnos de `/api/chat` usan el clasificador configurado.
+###
+### No se cubre aqui (no es alcanzable por HTTP):
+###   - FR-007 (una sola llamada a ml-service por turno), FR-013 (sin reintentos) y FR-021 (sin texto en registros): se
+###     comprueban con las pruebas de WireMock y de registros de chat-service y con `docker logs`.
+###   - FR-024 a FR-026 (la comparativa completa): `make intent-compare` (shoplab-eval), no una peticion.
+###   - US4 (traza): se mira en Langfuse (`intent`, `intent_model_version`, `intent_predicted`, `intent_fallback`).
+###   - US6 escenarios 1-4 (arranque con configuracion invalida): se comprueban arrancando el chat con cada valor.
+
+@chatUrl = http://localhost:8083
+@mlUrl = http://localhost:8086
+@conversationId = 3f1b6c52-8d0e-4c1a-9a53-7b2a0c9d4e11
+
+
+### Precondicion - ml-service listo con un modelo (US1 escenario 1; US3 escenario 3 si responde 503)
+# expects 200 {"status":"UP","modelVersion":"..."}
+GET {{mlUrl}}/health/ready
+Accept: application/json
+
+
+### Precondicion - ml-service clasifica directamente (contrato del que depende el adaptador)
+# expects 200 con modelVersion y un resultado por mensaje, cinco probabilidades que suman 1
+POST {{mlUrl}}/v1/intent
+Content-Type: application/json
+
+{ "messages": [ { "text": "¿cuál es el plazo para devolver un producto?" }, { "text": "busco zapatillas por menos de 200" } ] }
+
+
+### Sin `classifier` - la respuesta es la de LAB-38, sin bloque `intent` (FR-005, FR-016)
+# expects 200, hits y NO existe el campo intent
+POST {{chatUrl}}/api/v1/chat/retrieval-preview
+Content-Type: application/json
+
+{ "question": "¿cuál es el plazo para devolver un producto?", "limit": 5, "searchMode": "HYBRID" }
+
+
+### US1 / Scenario 1 "politica va a las politicas" - classifier=model
+# expects 200, intent.classifier=ml-service, intent.predictedClass=politica, intent.intent=policy, intent.filtered=true,
+# intent.fallback=none, intent.modelVersion informado
+POST {{chatUrl}}/api/v1/chat/retrieval-preview
+Content-Type: application/json
+
+{ "question": "¿cuál es el plazo para devolver un producto?", "limit": 5, "searchMode": "HYBRID", "classifier": "model" }
+
+
+### US1 / Scenario 2 "producto va al catalogo con sus filtros" - classifier=model
+# expects 200, intent.predictedClass=producto, intent.intent=product, intent.filtered=true
+POST {{chatUrl}}/api/v1/chat/retrieval-preview
+Content-Type: application/json
+
+{ "question": "busco zapatillas por menos de 200", "limit": 5, "searchMode": "HYBRID", "classifier": "model" }
+
+
+### US1 / Scenario 3 "pedido va a las politicas de pedidos" - classifier=model
+# expects 200, intent.predictedClass=pedido, intent.intent=order, intent.filtered=true
+POST {{chatUrl}}/api/v1/chat/retrieval-preview
+Content-Type: application/json
+
+{ "question": "¿dónde está mi pedido #12345?", "limit": 5, "searchMode": "HYBRID", "classifier": "model" }
+
+
+### US1 / Scenario 5 "portugues" - classifier=model
+# expects 200, intent.filtered=true y la misma clase que la pregunta equivalente en espanol
+POST {{chatUrl}}/api/v1/chat/retrieval-preview
+Content-Type: application/json
+
+{ "question": "qual é o prazo para devolver um produto?", "limit": 5, "searchMode": "HYBRID", "classifier": "model" }
+
+
+### US1 / Scenario 6 "escalado no tiene filtro" - classifier=model
+# expects 200, intent.predictedClass=escalado, intent.fallback=unmapped_class, intent.filtered=false, intent.intent ausente
+POST {{chatUrl}}/api/v1/chat/retrieval-preview
+Content-Type: application/json
+
+{ "question": "quiero hablar con una persona, esto es inaceptable", "limit": 5, "searchMode": "HYBRID", "classifier": "model" }
+
+
+### US1 / Scenario 6 "charla no tiene filtro" - classifier=model
+# expects 200, intent.predictedClass=charla, intent.fallback=unmapped_class, intent.filtered=false
+POST {{chatUrl}}/api/v1/chat/retrieval-preview
+Content-Type: application/json
+
+{ "question": "muchas gracias, hasta luego", "limit": 5, "searchMode": "HYBRID", "classifier": "model" }
+
+
+### US1 / Scenario 4 "filtro sin resultados se relaja una vez" - classifier=model
+# Given una pregunta confiada cuyo filtro no deja fragmentos (tema sin documentos)
+# expects 200, intent.filtered=true y, si el filtro no dejo nada, intent.relaxed=true con hits de la base de conocimiento
+POST {{chatUrl}}/api/v1/chat/retrieval-preview
+Content-Type: application/json
+
+{ "question": "¿cuál es el plazo para devolver un cohete espacial?", "limit": 5, "searchMode": "HYBRID", "classifier": "model" }
+
+
+### US1 / Scenario 7 "seguimiento corto de otra intencion" - classifier=model con historial
+# Given una pregunta de politica seguida de «¿y en cuántas cuotas?»
+# expects 200, intent.classifier=ml-service; la intencion de la pregunta anterior viaja en la misma llamada (FR-007)
+POST {{chatUrl}}/api/v1/chat/retrieval-preview
+Content-Type: application/json
+
+{
+  "question": "¿y en cuántas cuotas?",
+  "history": [ { "question": "busco zapatillas por menos de 200", "answer": "Encontré estas zapatillas." } ],
+  "limit": 5,
+  "searchMode": "HYBRID",
+  "classifier": "model"
+}
+
+
+### US2 / Scenario 2 "baja confianza busca sin filtro" - classifier=model
+# Given un mensaje ambiguo con confianza bajo el umbral
+# expects 200, intent.fallback=low_confidence, intent.filtered=false, intent.predictedClass informado
+POST {{chatUrl}}/api/v1/chat/retrieval-preview
+Content-Type: application/json
+
+{ "question": "no sé", "limit": 5, "searchMode": "HYBRID", "classifier": "model" }
+
+
+### Variante none (sin clasificador) - la busqueda de antes de LAB-36
+# expects 200, intent.classifier=none, intent.fallback=disabled, intent.filtered=false
+POST {{chatUrl}}/api/v1/chat/retrieval-preview
+Content-Type: application/json
+
+{ "question": "¿cuál es el plazo para devolver un producto?", "limit": 5, "searchMode": "HYBRID", "classifier": "none" }
+
+
+### Variante rules (LAB-36) - la misma pregunta
+# expects 200, intent.classifier=rule-based-v1, intent.intent=policy, intent.filtered=true, sin modelVersion
+POST {{chatUrl}}/api/v1/chat/retrieval-preview
+Content-Type: application/json
+
+{ "question": "¿cuál es el plazo para devolver un producto?", "limit": 5, "searchMode": "HYBRID", "classifier": "rules" }
+
+
+### Variante llm (solo medicion, FR-025)
+# expects 200, intent.classifier=llm-v1 con tokensIn y tokensOut; si no hay pasarela, intent.fallback=error sin romper la vista previa
+POST {{chatUrl}}/api/v1/chat/retrieval-preview
+Content-Type: application/json
+
+{ "question": "¿cuál es el plazo para devolver un producto?", "limit": 5, "searchMode": "HYBRID", "classifier": "llm" }
+
+
+### Valor desconocido de `classifier`
+# expects 400 SLHD_CHAT_00016
+POST {{chatUrl}}/api/v1/chat/retrieval-preview
+Content-Type: application/json
+
+{ "question": "¿cuál es el plazo para devolver un producto?", "classifier": "bert" }
+
+
+### US3 / Scenarios 1 y 3 "ml-service caido o sin modelo" - PARA ml-service ANTES (`docker compose stop ml-service`)
+# expects 200, intent.fallback=error, intent.filtered=false y los mismos hits que classifier=none (el turno no falla)
+POST {{chatUrl}}/api/v1/chat/retrieval-preview
+Content-Type: application/json
+
+{ "question": "¿cuál es el plazo para devolver un producto?", "limit": 5, "searchMode": "HYBRID", "classifier": "model" }
+
+
+### US1 / Scenario 1 en el chat real - turno de politica (chat con classifier=model)
+# expects 200 text/event-stream con sources, token y done; en Langfuse intent=policy, intent_classifier=ml-service
+POST {{chatUrl}}/api/chat
+Content-Type: application/json
+Accept: text/event-stream
+
+{ "message": "¿cuál es el plazo para devolver un producto?", "conversationId": "{{conversationId}}" }
+
+
+### US1 / Scenario 2 en el chat real - turno de producto
+# expects 200 text/event-stream; en Langfuse intent=product, intent_predicted=producto
+POST {{chatUrl}}/api/chat
+Content-Type: application/json
+Accept: text/event-stream
+
+{ "message": "busco zapatillas por menos de 200", "conversationId": "{{conversationId}}" }
+
+
+### US1 / Scenario 3 en el chat real - turno de pedido
+# expects 200 text/event-stream; en Langfuse intent=order, intent_predicted=pedido
+POST {{chatUrl}}/api/chat
+Content-Type: application/json
+Accept: text/event-stream
+
+{ "message": "¿dónde está mi pedido?", "conversationId": "{{conversationId}}" }
+
+
+### US1 / Scenario 6 en el chat real - escalado
+# expects 200 text/event-stream (el turno se responde como siempre); en Langfuse intent_fallback=unmapped_class, intent_predicted=escalado
+POST {{chatUrl}}/api/chat
+Content-Type: application/json
+Accept: text/event-stream
+
+{ "message": "quiero hablar con una persona", "conversationId": "{{conversationId}}" }
+
+
+### US3 / Scenario 1 en el chat real - con ml-service parado el turno se responde igual
+# expects 200 text/event-stream con token y done, nunca un error; metrica shoplab_chat_intent_classifier_calls_total{result="error"} sube
+POST {{chatUrl}}/api/chat
+Content-Type: application/json
+Accept: text/event-stream
+
+{ "message": "¿cuál es el plazo para devolver un producto?", "conversationId": "{{conversationId}}" }
