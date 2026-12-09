@@ -1,0 +1,95 @@
+### Pruebas de LAB-145 (preguntas de producto sin resultado) en POST /api/chat.
+###
+### La respuesta es un flujo SSE: el evento `sources` trae las fuentes y los eventos `token` el texto. Lo que se
+### comprueba es de dónde vienen las fuentes: las de producto empiezan por «Producto de catálogo»; las de documentos no.
+### La comprobación automática y repetida es `measurement/chat_sources.py` + `measurement/chat_report.py`
+### (quickstart.md).
+###
+### No se cubre aquí:
+###   - Historia 3 y FR-004 (justificación del umbral): es una medición, `measurement/threshold_table.py`.
+###   - SC-002 y SC-003: son porcentajes sobre 173 preguntas, `measurement/chat_report.py`.
+###   - FR-006 (causa confirmada con evidencia): está en research.md.
+###   - Historia 2, texto de la respuesta: el modelo no es determinista; revisar a mano la respuesta de cada petición.
+
+@baseUrl = http://localhost:8080
+
+### FR-001 / historia 1 escenario 1, SC-001 — 200; fuentes de producto de «Office furniture» y no «No encontré información»
+POST {{baseUrl}}/api/chat
+Content-Type: application/json
+Accept: text/event-stream
+
+{ "message": "¿Venden sillas de oficina?" }
+
+> {% client.test("200", function () { client.assert(response.status === 200); }); %}
+
+### FR-001 / historia 1 escenario 2, SC-001 — 200; fuentes de producto de «Office furniture»
+POST {{baseUrl}}/api/chat
+Content-Type: application/json
+Accept: text/event-stream
+
+{ "message": "Busco una silla de oficina" }
+
+> {% client.test("200", function () { client.assert(response.status === 200); }); %}
+
+### Historia 1 escenario 3 (singular y plural) — 200; mismas fuentes de origen que «Busco una silla de oficina»
+POST {{baseUrl}}/api/chat
+Content-Type: application/json
+Accept: text/event-stream
+
+{ "message": "Busco sillas de oficina" }
+
+### Historia 1 escenario 4 (portugués) — 200; fuentes de «Office furniture»
+POST {{baseUrl}}/api/chat
+Content-Type: application/json
+Accept: text/event-stream
+
+{ "message": "Vocês vendem cadeiras de escritório?" }
+
+### Historia 1 escenario 5 (categoría sin vocabulario) — 200; fuentes de producto sin filtro de categoría
+POST {{baseUrl}}/api/chat
+Content-Type: application/json
+Accept: text/event-stream
+
+{ "message": "¿Venden lámparas?" }
+
+### Historia 2 (producto agotado) — 200; la respuesta menciona precio y «agotado», no «no hay información»
+POST {{baseUrl}}/api/chat
+Content-Type: application/json
+Accept: text/event-stream
+
+{ "message": "¿Cuánto cuesta una silla de oficina?" }
+
+### FR-005, SC-003 — 200; pregunta de políticas con verbo de venta: las fuentes son documentos, no productos
+POST {{baseUrl}}/api/chat
+Content-Type: application/json
+Accept: text/event-stream
+
+{ "message": "¿Venden zapatillas con garantía?" }
+
+### FR-005, SC-003 — 200; devolución de un producto: las fuentes son documentos de devoluciones
+POST {{baseUrl}}/api/chat
+Content-Type: application/json
+Accept: text/event-stream
+
+{ "message": "¿Puedo devolver unas zapatillas que me vendieron?" }
+
+### FR-005 — 200; pregunta de pedido que nombra un producto: sigue sin buscar en el catálogo
+POST {{baseUrl}}/api/chat
+Content-Type: application/json
+Accept: text/event-stream
+
+{ "message": "¿Dónde está mi pedido de sillas?" }
+
+### Caso límite «el producto no se vende» — 200; sin fuentes de producto de otra categoría (umbral 0,45)
+POST {{baseUrl}}/api/chat
+Content-Type: application/json
+Accept: text/event-stream
+
+{ "message": "¿Hacen tatuajes?" }
+
+### Caso límite «el producto no se vende» — 200; sin fuentes y respuesta de que no hay información
+POST {{baseUrl}}/api/chat
+Content-Type: application/json
+Accept: text/event-stream
+
+{ "message": "¿Venden entradas de cine?" }
