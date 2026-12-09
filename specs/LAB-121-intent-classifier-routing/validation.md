@@ -100,7 +100,7 @@ recuperación.
    que permitir el egreso `chat-service` → `ml-service` en `apps/chat-service/overlays/dev/networkpolicy.yaml`; no se añadió ahora
    porque no hay destino.
 6. **Contrato publicado**: `shoplab-contracts` 1.8.0 no trae `ml/v1/ml-api.yaml`; la prueba usa una copia fijada en
-   `src/test/resources/contracts/ml/`. Actualizarla o leerla del paquete cuando se publique.
+   `src/test/resources/ml/`. Actualizarla o leerla del paquete cuando se publique.
 
 ## Observaciones
 

@@ -91,7 +91,7 @@ ya existente (FR-021). Una prueba de contrato compara lo que el adaptador depend
 
 **Riesgo cerrado en la primera tarea (T002)**: el artefacto `shoplab-contracts` 1.8.0 que usa el chat **no** trae
 `ml/v1/ml-api.yaml` como recurso, así que `MlServiceContractTests` lee una copia fijada en
-`src/test/resources/contracts/ml/ml-api.yaml` con un comentario de cabecera que cita el origen. Queda pendiente actualizarla
+`src/test/resources/ml/ml-api.yaml` con un comentario de cabecera que cita el origen. Queda pendiente actualizarla
 (o leerla del paquete) cuando `shoplab-contracts` publique el contrato de `ml-service`.
 
 **Descartado**: cliente generado desde el contrato: el paquete publicado hoy solo trae las interfaces de otros servicios y

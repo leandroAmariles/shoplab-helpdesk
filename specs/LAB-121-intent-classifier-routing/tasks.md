@@ -20,7 +20,7 @@
 **Purpose**: Branches and the facts the design still has to confirm.
 
 - [X] T001 Create the worktrees and branches `feature/LAB-121-intent-classifier-routing` from `origin/main` in `shoplab-chat-service` (`../shoplab-chat-service-LAB-121`) and `shoplab-eval` (`../shoplab-eval-LAB-121`); `shoplab-helpdesk` already is on it
-- [X] T002 Close risk R6 of `research.md`: check whether the `shoplab-contracts` version pinned in `shoplab-chat-service/pom.xml` (`shoplab-contracts.version`) ships `openapi/ml/v1/ml-api.yaml` as a classpath resource (list the jar). If it does, the contract test reads it; if not, add the pinned copy `shoplab-chat-service/src/test/resources/contracts/ml/ml-api.yaml` with a header comment naming the contracts version, and write the finding in `research.md` R6
+- [X] T002 Close risk R6 of `research.md`: check whether the `shoplab-contracts` version pinned in `shoplab-chat-service/pom.xml` (`shoplab-contracts.version`) ships `openapi/ml/v1/ml-api.yaml` as a classpath resource (list the jar). If it does, the contract test reads it; if not, add the pinned copy `shoplab-chat-service/src/test/resources/ml/ml-api.yaml` with a header comment naming the contracts version, and write the finding in `research.md` R6
 - [X] T003 [P] Record the green baseline: `./mvnw verify` in `shoplab-chat-service-LAB-121` (note test count and JaCoCo %) and `uv run ruff check . && uv run pytest` in `shoplab-eval-LAB-121`
 
 ---
