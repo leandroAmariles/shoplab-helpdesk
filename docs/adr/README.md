@@ -18,7 +18,7 @@ archivo Markdown que explica su contexto, lo que se decidió y sus consecuencias
 | 0008 | [Un solo ambiente dev en shoplab-infra](0008-un-solo-ambiente-dev.md) | aceptado |
 | 0009 | [Observabilidad base con una sola fuente de dashboards entre dos repositorios](0009-observabilidad-base-fuente-unica-de-dashboards.md) | aceptado |
 | 0010 | [Módulo abierto `shared` para errores y correlación comunes](0010-modulo-shared-errores.md) | aceptado |
-| 0011 | [Web reactiva con persistencia JDBC](0011-web-reactiva-persistencia-jdbc.md) | aceptado |
+| 0011 | [Web reactiva con persistencia JDBC](0011-web-reactiva-persistencia-jdbc.md) | aceptado (parcialmente sustituido por 0041) |
 | 0012 | [Dev despliega solo versiones de release](0012-dev-despliega-solo-versiones-de-release.md) | aceptado |
 | 0013 | [Angular Material como biblioteca de componentes del frontend](0013-biblioteca-ui-angular-material.md) | aceptado |
 | 0014 | [Streaming por fetch y Markdown saneado en el chat](0014-markdown-seguro-en-el-chat.md) | aceptado |
@@ -46,6 +46,7 @@ archivo Markdown que explica su contexto, lo que se decidió y sus consecuencias
 | 0038 | [Búsqueda híbrida con texto completo de PostgreSQL y fusión RRF](0038-busqueda-hibrida-tsvector-rrf.md) | aceptado |
 | 0039 | [Servicio de inferencia del clasificador de intención](0039-servicio-de-inferencia-de-intencion.md) | aceptado |
 | 0040 | [Servicio de reranking con cross-encoder](0040-servicio-de-reranking-cross-encoder.md) | aceptado |
+| 0041 | [Persistencia reactiva con R2DBC](0041-persistencia-reactiva-con-r2dbc.md) | aceptado |
 
 
 La tabla se actualiza a mano en la misma PR que añade o cambia un ADR. La plantilla
