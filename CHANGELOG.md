@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.38.0](https://github.com/leandroAmariles/shoplab-helpdesk/compare/v0.37.0...v0.38.0) (2026-12-13)
+
+
+### Features
+
+* **infra:** [LAB-121] specify the intent classifier routing and add the intent-compare target ([#245](https://github.com/leandroAmariles/shoplab-helpdesk/issues/245)) ([3675d4d](https://github.com/leandroAmariles/shoplab-helpdesk/commit/3675d4d91d294161d0001c059abcdd57a227cdec))
+
 ## [0.37.0](https://github.com/leandroAmariles/shoplab-helpdesk/compare/v0.36.2...v0.37.0) (2026-12-09)
 
 
