@@ -3,7 +3,8 @@
 Comprobaciones del 2026-12-13 en Windows 11, JDK 21, Docker 29.6.1 y Compose 5.3.0.
 
 PR en orden de merge: [shoplab-service-template#8](https://github.com/leandroAmariles/shoplab-service-template/pull/8),
-[shoplab-infra#70](https://github.com/leandroAmariles/shoplab-infra/pull/70) y el de `shoplab-helpdesk` que trae este
+[shoplab-infra#70](https://github.com/leandroAmariles/shoplab-infra/pull/70) y
+[shoplab-helpdesk#253](https://github.com/leandroAmariles/shoplab-helpdesk/pull/253), que trae este
 archivo.
 
 ## Línea base (T001)

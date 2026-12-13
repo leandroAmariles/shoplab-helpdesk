@@ -102,7 +102,7 @@ spec. Cada ruta empieza por el nombre del repositorio; los tres son carpetas her
 ## Phase 8: entrega y comprobación de entorno
 
 - [X] T026 Completar `shoplab-helpdesk/specs/LAB-134-r2dbc-service-template/validation.md` con cada criterio de aceptación de LAB-134 y la prueba o el paso que lo demuestra, confirmar que no hay cambios en ningún repositorio `shoplab-*-service` de los que corren en `dev` y marcar estas tareas.
-- [ ] T027 Con permiso del usuario, abrir los PR en orden `shoplab-service-template` → `shoplab-infra` → `shoplab-helpdesk`, con título `feat(<ámbito>): [LAB-134] <descripción>`, y avisar en el de `shoplab-infra` de que reinicia `eval`, `catalog`, `chat` y `retrieval` en `dev`.
+- [X] T027 Con permiso del usuario, abrir los PR en orden `shoplab-service-template` → `shoplab-infra` → `shoplab-helpdesk`, con título `feat(<ámbito>): [LAB-134] <descripción>`, y avisar en el de `shoplab-infra` de que reinicia `eval`, `catalog`, `chat` y `retrieval` en `dev`.
 - [ ] T028 Tras fusionar `shoplab-infra`, ejecutar `make up` en `shoplab-helpdesk` y comprobar con `kubectl -n shoplab-dev get pods` que los cuatro servicios quedan listos con `R2DBC_URL` en su `ConfigMap`; anotar en `shoplab-helpdesk/specs/LAB-134-r2dbc-service-template/validation.md`. Si alguno no arranca, revertir el commit de `shoplab-infra`.
 
 ---
