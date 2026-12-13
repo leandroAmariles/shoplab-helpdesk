@@ -138,7 +138,7 @@ comparaciones sin ningún `DISTINTO`.
   (SC-004)
 - [X] T025 Añadir a `<spec>/validation.md` una tabla que señale dónde se cumple cada criterio de aceptación de LAB-133
   (SC-002) y confirmar que no cambió ningún contrato, esquema ni código de producción (SC-005)
-- [ ] T026 Pedir permiso al usuario para publicar la rama `chore/LAB-133-r2dbc-poc` (sin PR) y, en `shoplab-helpdesk`,
+- [X] T026 Pedir permiso al usuario para publicar la rama `chore/LAB-133-r2dbc-poc` (sin PR) y, en `shoplab-helpdesk`,
   hacer commit de `<spec>/` y `docs/adr/` y abrir el PR `docs(adr): [LAB-133] ...`
 
 No se genera `requests.http`: no se añade ni cambia ningún endpoint.

@@ -5,7 +5,7 @@ Evidencia de la prueba de concepto, obtenida el 2026-12-13.
 ## Qué se ejecutó
 
 - Rama `chore/LAB-133-r2dbc-poc` de `shoplab-retrieval-service`, commit
-  `0fe8c1603beb17688fab5b0e4964be24d712691c` (solo local, sin publicar).
+  `0fe8c1603beb17688fab5b0e4964be24d712691c` (publicada sin PR).
 - PostgreSQL 16.15 con pgvector 0.8.7 del compose, base `retrieval`: 143 fragmentos de conocimiento y 32 951 de
   catálogo, todos con `bge-m3`.
 - 25 documentos indexados: los 24 de `data/kb` y `shipping-01-delivery-times` cargado además como PDF.
