@@ -1,6 +1,6 @@
 # ADR-0011: Web reactiva con persistencia JDBC
 
-- Estado: aceptado
+- Estado: aceptado (parcialmente sustituido por ADR-0041)
 - Fecha: 2026-10-26
 
 ## Contexto
