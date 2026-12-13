@@ -71,7 +71,7 @@ Como responsable de la plataforma, quiero que `shoplab-infra` declare ya las var
 
 **Acceptance Scenarios**:
 
-1. **Given** el cambio de `shoplab-infra`, **When** se renderiza `dev`, **Then** las variables JDBC actuales no cambian y los cuatro servicios con base de datos tienen además `R2DBC_URL` con su propia base.
+1. **Given** el cambio de `shoplab-infra`, **When** se renderizan `dev` y la base de ejemplo `apps/_template`, **Then** las variables JDBC de los servicios actuales no cambian, los cuatro servicios con base de datos tienen además `R2DBC_URL` con su propia base y `apps/_template` la declara para los servicios nuevos.
 2. **Given** los servicios JDBC desplegados, **When** se levanta el entorno con `make up`, **Then** todos quedan sanos.
 
 ### Edge Cases
@@ -106,7 +106,7 @@ Decisiones del usuario, recibidas a través del coordinador.
 
 **Dependencias y configuración (plantilla)**
 
-- **FR-001**: La plantilla DEBE incluir `spring-boot-starter-data-r2dbc`, `r2dbc-postgresql` y `r2dbc-pool` con las versiones del BOM de Spring Boot, sin fijar ninguna a mano.
+- **FR-001**: La plantilla DEBE incluir `spring-boot-starter-data-r2dbc`, `r2dbc-postgresql` y `r2dbc-pool`; para el trazado (FR-010 y FR-011), `r2dbc-proxy` y `spring-boot-starter-opentelemetry` y, solo en pruebas, `opentelemetry-sdk-testing`. Todas con las versiones del BOM de Spring Boot, sin fijar ninguna a mano.
 - **FR-002**: `spring-boot-starter-jdbc` y el driver JDBC DEBEN quedar solo como dependencias de Flyway; ningún código de la plantilla accede a la base por JDBC (ADR-0041).
 - **FR-003**: La plantilla DEBE configurar `spring.r2dbc.*`: URL y credenciales por variables de entorno (`R2DBC_URL`, `POSTGRES_USER`, `POSTGRES_PASSWORD`) y pool con `initial-size`, `max-size`, `max-idle-time`, `max-acquire-time` y `validation-query`.
 - **FR-004**: La plantilla DEBE configurar `spring.flyway.url/user/password` separados de R2DBC. Flyway migra al arrancar y su origen de datos no se expone como componente de la aplicación.
