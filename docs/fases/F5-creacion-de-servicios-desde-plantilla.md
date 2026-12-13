@@ -49,20 +49,48 @@ Reemplazar los placeholders estándar `template` por el nombre asignado al micro
      RESOURCE_NOT_FOUND("CATL_GE_00002", "Requested resource not found", HttpStatus.NOT_FOUND),
      DATABASE_ERROR("CATL_DB_00001", "Persistence layer failure", HttpStatus.INTERNAL_SERVER_ERROR);
      ```
-4. **Esquema de Base de Datos y Flyway (`application.yml`)**: persistencia JDBC (ADR-0011), un esquema propio.
+4. **Esquema de base de datos (`application.yml`)**: la aplicación accede por **R2DBC** y JDBC queda solo para que
+   Flyway migre al arrancar ([ADR-0041](../adr/0041-persistencia-reactiva-con-r2dbc.md)), con un esquema propio. Cambiar el
+   esquema por defecto en **todas** las apariciones de `${SERVICE_SCHEMA:template}` (si queda alguna en `r2dbc`, las
+   consultas buscan en el esquema equivocado) y el nombre de la base en las dos URL:
    ```yaml
    spring:
      application:
        name: catalog-service
+     r2dbc:
+       url: ${R2DBC_URL:r2dbc:postgresql://localhost:5432/catalog}
+       properties:
+         schema: ${SERVICE_SCHEMA:catalog},public
      flyway:
-       schemas: catalog
-       default-schema: catalog
-       locations: classpath:db/migration/catalog
+       url: ${POSTGRES_URL:jdbc:postgresql://localhost:5432/catalog}
+       schemas: ${SERVICE_SCHEMA:catalog}
+       default-schema: ${SERVICE_SCHEMA:catalog}
+       locations: classpath:db/migration/${SERVICE_SCHEMA:catalog}
    ```
+   El resto (credenciales, pool, salud y métricas) viene de la plantilla y no hay que decidirlo.
 5. **Carpeta de Migraciones**:
    ```bash
    mv src/main/resources/db/migration/template src/main/resources/db/migration/catalog
    ```
+   Las pruebas de persistencia nombran el esquema `template` y la carpeta `db/migration/template`: cambiarlos también.
+6. **`compose.yaml`**: cambiar el nombre de la base si el servicio no usa `shoplab` en local.
+
+### Qué trae de serie la persistencia
+
+| Variable | Quién la usa | Valor local por defecto |
+| --- | --- | --- |
+| `R2DBC_URL` | Aplicación | `r2dbc:postgresql://localhost:5432/shoplab` |
+| `POSTGRES_URL` | Solo Flyway | `jdbc:postgresql://localhost:5432/shoplab` |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD` | R2DBC y Flyway | `shoplab` y un marcador solo local |
+| `SERVICE_SCHEMA` | R2DBC y Flyway | `template` |
+
+* Ningún código de la aplicación usa JDBC ni obtiene un `DataSource`.
+* Ningún bean adquiere una conexión reactiva mientras arranca el servicio: se abriría antes de que Flyway migre.
+* La disponibilidad (readiness) depende de la base (`r2dbc`) y el pool se ve en `r2dbc_pool_*` (panel "Pool R2DBC" de
+  `ShopLab · JVM`).
+* Los logs llevan `requestId` y `traceId`, y cada consulta es un span sin los valores de sus parámetros. Los spans **no
+  se exportan** y hoy no hay dónde verlos; la exportación OTLP se activa con
+  `MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT`.
 
 ---
 
@@ -89,6 +117,16 @@ Este comando verifica automáticamente:
    * Comprueba que la capa `domain` no importe dependencias de Spring, Reactor ni JPA.
    * Comprueba que no existan dependencias hacia `com.shoplab.helpdesk..` (aislamiento del monolito).
    * Comprueba que los controladores deleguen en puertos y no construyan `ResponseEntity` de error directo.
+
+### Levantar el servicio en local
+
+La plantilla trae su `compose.yaml`, con PostgreSQL (pgvector) y el servicio:
+
+```bash
+GITHUB_TOKEN=... docker compose up --build
+```
+
+`SERVICE_PORT` y `POSTGRES_PORT` cambian los puertos si el entorno de `shoplab-helpdesk` ya ocupa el 8080 y el 5432.
 
 ---
 
@@ -157,5 +195,8 @@ Antes del primer despliegue el servicio debe estar declarado en `shoplab-infra` 
        newName: ghcr.io/leandroamariles/catalog-service
        newTag: v0.1.0
    ```
-3. Los secretos salen de `aws-secrets-manager` (`external-secrets.io/v1`), en `/shoplab/dev/...`.
+3. En la base copiada, reemplazar `SERVICE_NAME` por el nombre del servicio y `DB_NAME` por su nombre corto (p. ej.
+   `catalog`). El `ConfigMap` declara `POSTGRES_URL` (Flyway), `R2DBC_URL` (aplicación) y `POSTGRES_USER`; la única clave
+   secreta es `POSTGRES_PASSWORD`, que sale de `aws-secrets-manager` (`external-secrets.io/v1`), en
+   `/shoplab/dev/DB_NAME-db-password`. La base, su rol y esa contraseña tienen que existir.
 4. Fusionar el PR. El ApplicationSet crea la Application `catalog-service-dev` y cada release actualiza su versión.

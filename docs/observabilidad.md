@@ -62,7 +62,7 @@ entorno local (k3s de Floci):
 
 | Dashboard (`uid`) | Paneles |
 | --- | --- |
-| `ShopLab · JVM` (`shoplab-jvm`) | Heap usada y máxima, hilos vivos y daemon, pausas de GC (tiempo por segundo y máximo), CPU del proceso y del sistema, tiempo en marcha |
+| `ShopLab · JVM` (`shoplab-jvm`) | Heap usada y máxima, hilos vivos y daemon, pausas de GC (tiempo por segundo y máximo), CPU del proceso y del sistema, tiempo en marcha, pool R2DBC (conexiones adquiridas, ociosas y pendientes; un servicio con JDBC sale sin datos) |
 | `ShopLab · HTTP` (`shoplab-http`) | Tasa de peticiones por ruta, latencia p95 por ruta, tasa y porcentaje de errores 5xx, peticiones por estado |
 | `ShopLab · Pods` (`shoplab-pods`) | Estado y disponibilidad de los pods del backend, reinicios, CPU y memoria del contenedor (solo en el clúster). En el k3s local de Floci CPU y memoria salen **sin datos**: el kubelet rechaza el scrape con `401` y no hay métricas de cAdvisor; en un clúster normal sí aparecen |
 
