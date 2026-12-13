@@ -33,28 +33,13 @@ Como operador, quiero ver el consumo de tokens (entrada, salida y total) y el co
 
 **Why this priority**: Ningún servicio exporta hoy métricas de tokens ni coste a Prometheus (`chat-service` las envía a Langfuse por OTLP y `litellm` solo emite logs JSON por stdout). Sin habilitar la exportación Prometheus en el gateway de modelos (LAB-84), el criterio de aceptación «Tokens y coste por día» no tiene datos reales.
 
-**Independent Test**: Habilitar el callback de Prometheus en LiteLLM, recoger `/metrics` desde Prometheus, realizar una llamada de chat o embeddings a través del gateway y comprobar que las series de tokens y gasto aparecen en Prometheus y se grafican en `ShopLab · LLM & Cost`.
+**Independent Test**: Habilitar el callback de Prometheus en LiteLLM (`require_auth_for_metrics_endpoint: false`), recoger `/metrics` desde Prometheus, realizar una llamada de chat o embeddings a través del gateway y comprobar que las series de tokens y gasto aparecen en Prometheus y se grafican en `ShopLab · LLM & Cost`.
 
 **Acceptance Scenarios**:
 
-1. **Given** el gateway LiteLLM configurado con exportación Prometheus y recogido por Prometheus (compose y `ServiceMonitor` en clúster), **When** se ejecuta una petición de chat o embeddings, **Then** `/metrics` de LiteLLM expone contadores de peticiones, tokens (entrada/salida) y gasto acumulado con etiquetas de modelo y consumidor/clave.
+1. **Given** el gateway LiteLLM configurado con exportación Prometheus y recogido por Prometheus (compose y `ServiceMonitor` en clúster), **When** se ejecuta una petición de chat o embeddings, **Then** `/metrics` de LiteLLM expone contadores de peticiones, tokens (entrada/salida/total) y gasto acumulado con etiquetas de modelo y consumidor/clave.
 2. **Given** llamadas exitosas y fallidas al gateway en el último día, **When** el operador abre el dashboard `ShopLab · LLM & Cost` en Grafana, **Then** visualiza tokens por día (entrada, salida y total), coste de referencia por día (USD), tasa de peticiones, latencia p95 y errores/fallbacks del gateway.
 3. **Given** que en local la retención por defecto de Prometheus en clúster `dev` es de 6 horas y en compose de 15 días, **When** el dashboard calcula los agregados diarios con `increase(...[24h])` (o ventana seleccionable), **Then** muestra el acumulado disponible en la ventana de retención sin fallar si la serie tiene menos de 24 horas de antigüedad.
-
----
-
-### User Story 3 - Preparar la visibilidad de lag de consumidores Kafka (Priority: P2)
-
-Como operador, quiero contar con el panel de lag de consumidores Kafka en el dashboard de salud, para que cuando la fase F4 incorpore Kafka y su exportador no sea necesario rediseñar los paneles.
-
-**Why this priority**: Al auditar los repositorios actuales (`shoplab-helpdesk`, `shoplab-infra` y `shoplab-*`) se comprobó que Kafka aún no está desplegado (`docker-compose.yml` marca `# kafka reservado, sin servicios todavia (F4)` y ningún servicio tiene productores/consumidores). Incluir la consulta estándar sin desplegar infraestructura de Kafka evita ampliar el alcance fuera de fase y deja el contrato listo.
-
-**Independent Test**: Validar que el JSON de `ShopLab · Health` pasa `check-dashboards.sh` y contiene el panel de lag con la métrica estándar `kafka_consumergroup_lag` y un mensaje claro de estado vacío mientras no haya brokers Kafka activos.
-
-**Acceptance Scenarios**:
-
-1. **Given** el entorno actual sin servicios Kafka activos, **When** el operador abre `ShopLab · Health`, **Then** el panel «Lag de consumidores Kafka» muestra estado «Sin datos (Kafka pendiente de F4)» sin errores de sintaxis PromQL ni alertas falsas.
-2. **Given** un entorno futuro (F4) con un exportador de Kafka recogido por Prometheus exponiendo `kafka_consumergroup_lag`, **When** existen mensajes pendientes en un grupo de consumidores, **Then** el panel grafica el lag máximo por `consumergroup` y `topic` automáticamente.
 
 ---
 
@@ -70,17 +55,17 @@ Como operador, quiero contar con el panel de lag de consumidores Kafka en el das
 
 ### Functional Requirements
 
-- **FR-001**: El repositorio `shoplab-helpdesk` MUST incluir un nuevo dashboard `infra/observability/dashboards/health.json` (`uid: shoplab-health`, título `ShopLab · Health`) con paneles de disponibilidad (`up`), latencia p95 por servicio, tasa/porcentaje de errores por servicio, latencia de pipeline de chat (`chat_response_seconds`, `chat_first_token_seconds`) y un panel de lag de consumidores Kafka (`kafka_consumergroup_lag`).
+- **FR-001**: El repositorio `shoplab-helpdesk` MUST incluir un nuevo dashboard `infra/observability/dashboards/health.json` (`uid: shoplab-health`, título `ShopLab · Health`) con paneles de disponibilidad (`up`), latencia p95 por servicio, tasa/porcentaje de errores por servicio y latencia de pipeline de chat (`chat_response_seconds`, `chat_first_token_seconds`).
 - **FR-002**: El repositorio `shoplab-helpdesk` MUST incluir un nuevo dashboard `infra/observability/dashboards/llm-cost.json` (`uid: shoplab-llm-cost`, título `ShopLab · LLM & Cost`) con paneles de tokens por día (entrada, salida, total), coste de referencia por día (USD), desglose por modelo y consumidor, y salud del gateway LiteLLM (tasa de peticiones, latencia p95, errores).
 - **FR-003**: Ambos dashboards MUST cumplir las reglas de `infra/observability/check-dashboards.sh` (variable `datasource` de tipo `prometheus`, sin UIDs de datasource fijados, `uid` y `title` únicos) y registrarse en `infra/observability/kustomization.yaml` para sincronizarse vía Argo CD (`shoplab-observability`).
-- **FR-004**: El gateway LiteLLM (`infra/litellm/config.yaml` en `shoplab-helpdesk` y su copia sincronizada en `shoplab-infra/k8s/base/litellm/files/config.yaml`) MUST habilitar la exportación de métricas Prometheus (`/metrics`) conservando el callback JSON `shoplab_callbacks.shoplab_logger` y sin registrar texto de prompts ni respuestas.
+- **FR-004**: El gateway LiteLLM (`infra/litellm/config.yaml` en `shoplab-helpdesk` y su copia sincronizada en `shoplab-infra/k8s/base/litellm/files/config.yaml`) MUST habilitar la exportación de métricas Prometheus (`/metrics`) y `require_auth_for_metrics_endpoint: false` para el scrape interno, conservando el callback JSON `shoplab_callbacks.shoplab_logger` y sin registrar texto de prompts ni respuestas.
 - **FR-005**: La configuración local de Prometheus (`infra/observability/prometheus/prometheus.yml`) MUST incluir un job de recogida para `litellm:4000/metrics` y el manifiesto `shoplab-infra/k8s/base/litellm/servicemonitor.yaml` MUST definir el `ServiceMonitor` equivalente para el clúster.
 - **FR-006**: LAB-65 MUST NOT modificar los dashboards base de LAB-102 (`http.json`, `jvm.json`, `pods.json`) ni añadir reglas de alerta de SLO o pruebas de carga (alcance exclusivo de LAB-97).
-- **FR-007**: LAB-65 MUST NOT desplegar brokers Kafka ni exportadores de Kafka en Docker Compose ni en Kubernetes mientras F4 no introduzca Kafka.
+- **FR-007**: El criterio de «lag de consumidores Kafka» queda **aplazado a F4** y fuera del alcance de LAB-65; no se añaden paneles de Kafka ni se despliegan brokers/exportadores mientras F4 no introduzca Kafka.
 
 ### Key Entities
 
-- **Dashboard de Salud (`ShopLab · Health`)**: Vista agregada multi-servicio con consultas PromQL sobre `up`, `http_server_requests_seconds_bucket`, `http_server_requests_seconds_count`, `spring_cloud_gateway_requests_seconds_*`, `chat_response_seconds_bucket`, `ingest_duration_seconds_bucket` y `kafka_consumergroup_lag`.
+- **Dashboard de Salud (`ShopLab · Health`)**: Vista agregada multi-servicio con consultas PromQL sobre `up`, `http_server_requests_seconds_bucket`, `http_server_requests_seconds_count`, `spring_cloud_gateway_requests_seconds_*`, `chat_response_seconds_bucket` e `ingest_duration_seconds_bucket`.
 - **Dashboard de LLM y Coste (`ShopLab · LLM & Cost`)**: Vista de consumo y coste del gateway de modelos sobre las métricas Prometheus expuestas por LiteLLM (`/metrics`).
 - **Target / ServiceMonitor de LiteLLM**: Definición de recogida en Prometheus (compose y Kubernetes) sobre el puerto `4000` (`http`) ruta `/metrics`.
 
@@ -93,9 +78,12 @@ Como operador, quiero contar con el panel de lag de consumidores Kafka en el das
 - **SC-003**: Tras enviar una petición de chat o embeddings por el gateway, las métricas de tokens y coste aparecen en Prometheus y en `ShopLab · LLM & Cost` en menos de 2 minutos.
 - **SC-004**: En `shoplab-infra`, `make check` (`kustomize`, `policies`, `prom-rules`) pasa sin errores tras añadir el `ServiceMonitor` de `litellm` y sincronizar `config.yaml`.
 
+## Out of Scope / Criterios aplazados
+
+- **Lag de consumidores Kafka (aplazado a F4)**: Se verificó que ni `shoplab-helpdesk`, ni `shoplab-infra`, ni los servicios `shoplab-*` tienen dependencias, productores, consumidores o brokers de Kafka (`docker-compose.yml` mantiene `# kafka reservado, sin servicios todavia (F4)`). Por decisión explícita, este criterio queda **aplazado a F4** y fuera del alcance de LAB-65.
+- **SLOs, alertas de SLO y carga k6**: Pertenecen a LAB-97.
+
 ## Assumptions
 
-- **Sin Kafka activo hasta F4**: Se verificó que ni `shoplab-helpdesk`, ni `shoplab-infra`, ni los servicios `shoplab-*` tienen dependencias, productores, consumidores o brokers de Kafka. Por ello se incluye únicamente el panel preparado para `kafka_consumergroup_lag` sin desplegar Kafka ni `kafka-exporter`.
-- **LiteLLM como fuente única de tokens y coste en Prometheus**: Todos los servicios (`chat-service`, `retrieval-service`, `eval-service`, `ingest`) enrutan sus llamadas a modelos a través de `litellm` (LAB-84), donde ya residen los precios de referencia por token. No se añaden contadores duplicados en los microservicios Java/Python.
-- **Imagen de LiteLLM**: Se asume que la imagen fijada (`ghcr.io/berriai/litellm:1.110.2` en compose y `v1.109.1` en `shoplab-infra`) soporta el callback/endpoint estándar de Prometheus; al implementar se verificará el nombre exacto de las métricas expuestas en `/metrics` contra esa versión.
-- **Sin alertas de SLO**: La definición de SLOs, alertas basadas en burn-rate y pruebas de carga con k6 se dejan íntegramente para LAB-97.
+- **LiteLLM como fuente única de tokens y coste en Prometheus**: Todos los servicios (`chat-service`, `retrieval-service`, `eval-service`, `ingest`) enrutan sus llamadas a modelos a través de `litellm` (LAB-84), donde ya residen los precios de referencia por token en `infra/litellm/config.yaml`. No se añaden contadores duplicados en los microservicios Java/Python.
+- **Imagen de LiteLLM sin licencia**: Se verificó directamente sobre `ghcr.io/berriai/litellm:1.110.2` que la integración `prometheus` expone las métricas de peticiones, latencia, tokens y gasto sin requerir licencia enterprise.
