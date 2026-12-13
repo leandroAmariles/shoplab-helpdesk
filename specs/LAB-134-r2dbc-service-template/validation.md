@@ -64,6 +64,8 @@ Copia de la rama en una carpeta temporal, proyecto de compose `lab134-quickstart
 - `make check` se detiene en `check-tools`: faltan `kubeconform`, `yq` y `promtool`. Uno a uno pasan `fmt-check`,
   `validate`, `lint`, `pins`, `tf-test` y `test-ci-scripts`; no se completaron `kustomize`, `policies`, `test-policies`,
   `prom-rules` ni `trivy`.
+- La CI del PR omite `static`, `kustomize` y `plan` porque no cambian `terraform/` ni `k8s/`; pasan `changes`, `trivy`,
+  `pr-title` y `ci-gate`.
 
 ## Panel y documentación (T023 a T025)
 
