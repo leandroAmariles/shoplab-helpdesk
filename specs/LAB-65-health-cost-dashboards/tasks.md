@@ -16,17 +16,17 @@
 
 ### Phase 1: Setup & Verificación previa (LiteLLM `/metrics`)
 
-- [ ] T001 [US2] Verificar en la imagen fijada (`ghcr.io/berriai/litellm:1.110.2`) los nombres exactos y etiquetas de las métricas Prometheus expuestas en `/metrics` al activar el callback `prometheus` en `shoplab-helpdesk/infra/litellm/config.yaml` y actualizar `specs/LAB-65-health-cost-dashboards/data-model.md` si difieren.
+- [ ] T001 [US2] Comprobar las etiquetas reales emitidas por `litellm_spend_metric`, `litellm_input_tokens_metric`, `litellm_output_tokens_metric` y `litellm_total_tokens_metric` en `http://localhost:4000/metrics` al arrancar `ghcr.io/berriai/litellm:1.110.2` con el callback `prometheus` activo (nombres de métricas ya verificados en `litellm/integrations/prometheus.py`).
 
 ### Phase 2: US2 — Exposición de métricas de LiteLLM y scrape local
 
-- [ ] T002 [US2] Habilitar el callback `prometheus` junto a `shoplab_callbacks.shoplab_logger` en `shoplab-helpdesk/infra/litellm/config.yaml` (manteniendo `turn_off_message_logging: true` y `store_prompts_in_spend_logs: false`).
+- [ ] T002 [US2] Habilitar el callback `prometheus` junto a `shoplab_callbacks.shoplab_logger` y fijar `require_auth_for_metrics_endpoint: false` en `shoplab-helpdesk/infra/litellm/config.yaml` (manteniendo `turn_off_message_logging: true` y `store_prompts_in_spend_logs: false`).
 - [ ] T003 [P] [US2] Añadir el job `litellm` (`targets: ["litellm:4000"]`, `metrics_path: /metrics`) en `shoplab-helpdesk/infra/observability/prometheus/prometheus.yml`.
 - [ ] T004 [US2] Ejecutar los tests existentes de LiteLLM en `shoplab-helpdesk/infra/litellm/tests/` (`uv run pytest`) para confirmar que la renderización y el callback de logs no se rompen.
 
-### Phase 3: US1 & US3 — Dashboard de Salud (`ShopLab · Health`)
+### Phase 3: US1 — Dashboard de Salud (`ShopLab · Health`)
 
-- [ ] T005 [P] [US1] [US3] Crear `shoplab-helpdesk/infra/observability/dashboards/health.json` (`uid: shoplab-health`, `title: ShopLab · Health`) con paneles de disponibilidad (`up`), latencia p95 por servicio (`http_server_requests_seconds_bucket`, `spring_cloud_gateway_requests_seconds_bucket`, `ingest_duration_seconds_bucket`, `chat_response_seconds_bucket`), tasa/porcentaje de errores por servicio y el panel de lag de consumidores Kafka (`kafka_consumergroup_lag` preparado para F4), sin tocar `http.json`, `jvm.json` ni `pods.json`.
+- [ ] T005 [P] [US1] Crear `shoplab-helpdesk/infra/observability/dashboards/health.json` (`uid: shoplab-health`, `title: ShopLab · Health`) con paneles de disponibilidad (`up`), latencia p95 por servicio (`http_server_requests_seconds_bucket`, `spring_cloud_gateway_requests_seconds_bucket`, `ingest_duration_seconds_bucket`, `chat_response_seconds_bucket`) y tasa/porcentaje de errores por servicio, sin tocar `http.json`, `jvm.json` ni `pods.json` (lag de Kafka aplazado a F4).
 
 ### Phase 4: US2 — Dashboard de Tokens y Coste (`ShopLab · LLM & Cost`)
 
@@ -35,7 +35,7 @@
 ### Phase 5: Registro Kustomize y Validación estática (`shoplab-helpdesk`)
 
 - [ ] T007 [US1] [US2] Registrar `shoplab-dashboard-health` (`dashboards/health.json`) y `shoplab-dashboard-llm-cost` (`dashboards/llm-cost.json`) en `shoplab-helpdesk/infra/observability/kustomization.yaml`.
-- [ ] T008 [US1] [US2] [US3] Validar en `shoplab-helpdesk`: ejecutar `bash shoplab-helpdesk/infra/observability/check-dashboards.sh`, `kustomize build shoplab-helpdesk/infra/observability` (5 ConfigMaps) y `docker compose -f shoplab-helpdesk/infra/docker-compose.yml --profile observability config -q`.
+- [ ] T008 [US1] [US2] Validar en `shoplab-helpdesk`: ejecutar `bash shoplab-helpdesk/infra/observability/check-dashboards.sh`, `kustomize build shoplab-helpdesk/infra/observability` (5 ConfigMaps) y `docker compose -f shoplab-helpdesk/infra/docker-compose.yml --profile observability config -q`.
 
 **Checkpoint `shoplab-helpdesk`**: Abrir PR en `shoplab-helpdesk` y mergear a `main` antes de avanzar con `shoplab-infra`.
 
@@ -54,7 +54,7 @@
 
 ## Verificación de Entorno (Final)
 
-- [ ] T013 [US1] [US2] [US3] Ejecutar `make up` (comprobación única de entorno con observabilidad) y verificar: (a) target `litellm` en `UP` en Prometheus, (b) dashboards `ShopLab · Health` y `ShopLab · LLM & Cost` cargados en Grafana, (c) tokens/coste visibles tras una petición al gateway y (d) panel de lag Kafka sin errores de PromQL.
+- [ ] T013 [US1] [US2] Ejecutar `make up` (comprobación única de entorno con observabilidad) y verificar: (a) target `litellm` en `UP` en Prometheus, (b) dashboards `ShopLab · Health` y `ShopLab · LLM & Cost` cargados en Grafana y (c) tokens/coste visibles tras una petición al gateway.
 
 ---
 

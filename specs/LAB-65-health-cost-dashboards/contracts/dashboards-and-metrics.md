@@ -59,4 +59,5 @@ spec:
 
 En `litellm_settings`:
 - Añadir `"prometheus"` a `callbacks` junto a `"shoplab_callbacks.shoplab_logger"` (formato lista YAML para conservar ambos callbacks).
+- Añadir `require_auth_for_metrics_endpoint: false` para que Prometheus (compose y `ServiceMonitor` en k8s) pueda recoger `/metrics` sin token Bearer (`/metrics` no se publica en el Ingress).
 - Mantener `turn_off_message_logging: true` y `store_prompts_in_spend_logs: false`.
