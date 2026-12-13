@@ -92,7 +92,7 @@ spec. Cada ruta empieza por el nombre del repositorio; los tres son carpetas her
 
 ## Phase 7: `shoplab-helpdesk` — US2, panel y documentación
 
-- [ ] T022 En `shoplab-helpdesk`, rama `feature/LAB-134-r2dbc-service-template` (ya creada): `git fetch` y ponerla al día con `origin/main` antes de editar `shoplab-helpdesk/infra/observability/dashboards/jvm.json`.
+- [ ] T022 En `shoplab-helpdesk`: la spec se revisa en un PR propio. Si ya está fusionado, recrear `feature/LAB-134-r2dbc-service-template` desde `origin/main`; si sigue abierto, continuar en la rama. Hacerlo antes de editar `shoplab-helpdesk/infra/observability/dashboards/jvm.json`.
 - [ ] T023 [US2] Añadir en `shoplab-helpdesk/infra/observability/dashboards/jvm.json` un panel `timeseries` con `id` 7, título "Pool R2DBC", `gridPos` `{x: 0, y: 24, w: 24, h: 8}`, datasource `${datasource}` y tres consultas `sum by (instance) (<métrica>{application="$application"})` para `r2dbc_pool_acquired_connections` ("adquiridas"), `r2dbc_pool_idle_connections` ("ociosas") y `r2dbc_pool_pending_connections` ("pendientes"), con una descripción que diga que un servicio JDBC sale sin datos. Validar con `bash infra/observability/check-dashboards.sh` y `kubectl kustomize infra/observability`.
 - [ ] T024 [P] [US2] Actualizar la fila `ShopLab · JVM` de la tabla de dashboards en `shoplab-helpdesk/docs/observabilidad.md` con el panel del pool.
 - [ ] T025 [P] Actualizar `shoplab-helpdesk/docs/fases/F5-creacion-de-servicios-desde-plantilla.md`: la persistencia pasa a R2DBC con Flyway en JDBC (ADR-0041), con las variables nuevas, el `compose.yaml` de la plantilla, las trazas sin exportar y la base `apps/_template` de `shoplab-infra`.

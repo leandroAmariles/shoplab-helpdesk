@@ -111,6 +111,9 @@ shoplab-helpdesk/
 | 2 | `shoplab-infra` | `R2DBC_URL` y la plantilla de manifiestos | **Toca la configuración de `eval`, `catalog`, `chat` y `retrieval` en `dev`: Argo CD reinicia los cuatro** |
 | 3 | `shoplab-helpdesk` | Panel, documentación y esta spec | Argo CD sincroniza el panel; sale sin datos hasta que un servicio use R2DBC |
 
+La spec se revisa antes en un PR propio de `shoplab-helpdesk`, solo documentación; el paso 3 es el PR de la
+implementación.
+
 No hay dependencia de compilación entre ellos. El orden es ese porque la infra describe lo que lee la plantilla y la
 documentación describe las dos.
 
