@@ -25,6 +25,7 @@ help: ## Muestra la ayuda de comandos disponibles
 	@echo "  mlops        Levanta MLflow (experimentos y registro de modelos) en http://localhost:5001"
 	@echo "  ml-service   Levanta la inferencia de intencion en http://localhost:8086 (y MLflow)"
 	@echo "  rerank-service Levanta el reranking con cross-encoder en http://localhost:8087"
+	@echo "  intent-compare Compara la recuperacion sin clasificador, con reglas, con el modelo y con un LLM (LAB-121)"
 	@echo "  down       Cierra los tuneles y detiene el cluster y Compose, sin borrar volumenes"
 	@echo "  status       Muestra el estado de los servicios de Compose"
 	@echo "  test-e2e     Ejecuta las pruebas integradas de extremo a extremo (requiere up-all)"
@@ -83,6 +84,18 @@ ml-service: ## Levanta ml-service en http://localhost:8086
 .PHONY: rerank-service
 rerank-service: ## Levanta rerank-service en http://localhost:8087
 	$(COMPOSE) --profile rerank up -d --wait --build rerank-service
+
+# Comparacion de clasificadores de intencion (LAB-121). Necesita el chat con SHOPLAB_CHAT_QUERY_REWRITE_PREVIEW_ENABLED=true
+# en CHAT_URL, el golden indexado y ml-service listo (`make ml-service`, con un modelo `champion`). Falla, sin escribir
+# nada, si una variante no se puede medir. Los resultados quedan en ../shoplab-eval/results.
+EVAL_DIR ?= ../shoplab-eval
+CHAT_URL ?= http://127.0.0.1:$(or $(CHAT_PORT),8083)
+ML_SERVICE_URL ?= http://127.0.0.1:$(or $(ML_SERVICE_PORT),8086)
+INTENT_COMPARE_ARGS ?=
+.PHONY: intent-compare
+intent-compare: ## Compara sin clasificador, reglas, modelo y LLM sobre el golden (informe en ../shoplab-eval/results)
+	@curl -fsS $(ML_SERVICE_URL)/health/ready > /dev/null || { echo "ml-service no esta listo en $(ML_SERVICE_URL) (make ml-service; necesita un modelo champion)"; exit 1; }
+	cd $(EVAL_DIR) && uv run python -m shoplab_eval intent-compare --chat-url $(CHAT_URL) --golden golden.jsonl --output-dir results $(INTENT_COMPARE_ARGS)
 
 # Sin `-v`: los volúmenes (bases, modelos y clúster) se conservan. El perfil mlops se incluye para retirar también MLflow.
 .PHONY: down
