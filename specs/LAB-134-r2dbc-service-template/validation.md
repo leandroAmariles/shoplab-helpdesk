@@ -28,8 +28,22 @@ pool antes de migrar, falla con `Cannot encode parameter of type ... [F`. La est
 - Versiones del BOM (`dependency:tree`): `spring-boot-starter-data-r2dbc` 4.1.2, `r2dbc-postgresql` 1.1.3,
   `r2dbc-pool` 1.0.2, `r2dbc-proxy` 1.1.7, `opentelemetry-sdk-testing` 1.62.0.
 - `docker build --secret id=github_token,env=GITHUB_TOKEN .`: correcto. El CI de la plantilla no construye la imagen
-  (`publish-image: false`), así que esta comprobación es solo local.
+  (`publish-image: false`), así que esta comprobación es solo local. La orden suelta se ejecutó antes de fijar `scram`; la
+  repetición de T008 construye la imagen con el mismo `Dockerfile` y el `pom.xml` final.
 - `git status`: limpio.
+
+## Desviación de la spec: `scram` 3.3 (FR-001 y FR-015)
+
+La CI de `shoplab-service-template#8` falló en el escaneo Trivy: `r2dbc-postgresql` 1.1.3, la última publicada, trae
+`com.ongres.scram:scram-client` y `scram-common` 3.2, con CVE-2026-53712 (HIGH). El `pom.xml` de la plantilla fija ambos
+a **3.3** con `dependencyManagement` y un comentario para quitarlo cuando el driver o el BOM traigan 3.3 o posterior. Se
+aparta de "versiones del BOM, sin fijar ninguna a mano" (FR-001) y de no subir versiones (FR-015 y el plan); lo decidió
+el usuario, sin `.trivyignore`.
+
+Con el ajuste: `verify` con 25 pruebas y 0 fallos, `trivy fs` sin hallazgos HIGH ni CRITICAL, T008 repetido con los
+mismos resultados (salud, pool, migración, sin exportación y `503` sin base) y la CI del PR en verde.
+
+**LAB-136 a LAB-140 necesitarán el mismo ajuste** al añadir `r2dbc-postgresql`.
 
 ## Servicio en local (T008)
 
