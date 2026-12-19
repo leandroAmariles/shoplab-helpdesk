@@ -21,3 +21,9 @@ configMapGenerator:
   - name: shoplab-dashboard-pods
     files:
       - dashboards/pods.json
+  - name: shoplab-dashboard-health
+    files:
+      - dashboards/health.json
+  - name: shoplab-dashboard-llm-cost
+    files:
+      - dashboards/llm-cost.json
