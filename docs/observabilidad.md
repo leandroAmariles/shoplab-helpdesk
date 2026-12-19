@@ -6,7 +6,8 @@
 
 Cómo ver el comportamiento del backend y del clúster desde el principio (LAB-102). La decisión de dónde viven los
 dashboards y por qué está en el [ADR-0009](adr/0009-observabilidad-base-fuente-unica-de-dashboards.md). Los paneles
-de coste de LLM y de lag de Kafka llegan con LAB-65.
+de salud y de coste de LLM (LAB-65) están en `ShopLab · Health` y `ShopLab · LLM & Cost`; el lag de consumidores Kafka queda
+aplazado a F4, cuando haya brokers.
 
 ## Qué hay
 
@@ -14,7 +15,8 @@ de coste de LLM y de lag de Kafka llegan con LAB-65.
 | --- | --- | --- |
 | Punto de métricas | `GET /actuator/prometheus` del backend | Publica métricas de JVM y HTTP en formato Prometheus, todas con `application="helpdesk-backend"` y la latencia como histograma |
 | Prometheus + Grafana locales | Perfil `observability` de `infra/docker-compose.yml` | Recogen el backend que corre en tu máquina y muestran los dashboards |
-| Dashboards | `infra/observability/dashboards/*.json` | `ShopLab · JVM`, `ShopLab · HTTP` y `ShopLab · Pods`; una sola copia para compose y clúster |
+| Dashboards | `infra/observability/dashboards/*.json` | `ShopLab · JVM`, `ShopLab · HTTP`, `ShopLab · Pods`, `ShopLab · Health` y `ShopLab · LLM & Cost`; una sola copia para compose y clúster |
+| Métricas del gateway de modelos | `GET /metrics/` de `litellm` (LAB-65) | Tokens, coste de referencia, peticiones, latencia, errores y fallbacks por modelo y consumidor; sin autenticación ([ADR-0042](adr/0042-metricas-de-litellm-sin-autenticacion.md)) |
 | Clúster | `shoplab-infra` | `ServiceMonitor` del backend, regla `BackendDown`, Alertmanager y los mismos dashboards vía Argo CD |
 
 `/actuator/prometheus` no sale por el ingress (solo `/api` y `/`): se recoge por la red interna de compose o del clúster.
@@ -41,6 +43,10 @@ cd backend && SERVER_PORT=8081 ./mvnw spring-boot:run                           
 - Prometheus recoge `host.docker.internal:8081` (backend) y `host.docker.internal:8080` (gateway, LAB-107): los puertos
   son fijos (Prometheus no expande variables de entorno). Si usas otros, edita los objetivos de
   `infra/observability/prometheus/prometheus.yml`.
+- Prometheus también recoge `litellm:4000/metrics/` (job `litellm`) por la red de compose. El puerto de LiteLLM se publica
+  solo en `127.0.0.1`: desde otra máquina de la red no se llega.
+- `gateway` y `catalog-service` publican histogramas desde LAB-65: el p95 de `ShopLab · Health` necesita las versiones que
+  los incluyen (ver `GATEWAY_IMAGE` y `CATALOG_IMAGE`).
 - El dashboard `ShopLab · Pods` muestra «sin datos» en compose: no hay pods.
 - Sin `--profile observability` no arranca nada de esto.
 - Para borrar solo los datos de observabilidad: `docker compose -f infra/docker-compose.yml rm -sfv prometheus grafana` y
@@ -50,7 +56,7 @@ cd backend && SERVER_PORT=8081 ./mvnw spring-boot:run                           
 ## En el clúster local
 
 Lo despliega `shoplab-infra` (ver su `docs/observability.md`): el backend aparece como objetivo `backend` en Prometheus, la
-alerta `BackendDown` en Alertmanager y los tres dashboards en Grafana, sin pasos manuales tras `make up`. Dos matices del
+alerta `BackendDown` en Alertmanager y los cinco dashboards en Grafana, sin pasos manuales tras `make up`. Dos matices del
 entorno local (k3s de Floci):
 
 - El objetivo tarda unos 2-3 minutos en aparecer tras crearse el `ServiceMonitor`, y en ese rato `BackendDown` puede pasar por
@@ -64,7 +70,19 @@ entorno local (k3s de Floci):
 | --- | --- |
 | `ShopLab · JVM` (`shoplab-jvm`) | Heap usada y máxima, hilos vivos y daemon, pausas de GC (tiempo por segundo y máximo), CPU del proceso y del sistema, tiempo en marcha, pool R2DBC (conexiones adquiridas, ociosas y pendientes; un servicio con JDBC sale sin datos) |
 | `ShopLab · HTTP` (`shoplab-http`) | Tasa de peticiones por ruta, latencia p95 por ruta, tasa y porcentaje de errores 5xx, peticiones por estado |
+| `ShopLab · Health` (`shoplab-health`) | Disponibilidad (`up`) de los siete servicios, latencia p95 por servicio Java y por ruta del gateway, de la ingesta y del chat (respuesta y primer token), errores 5xx por segundo y en porcentaje, y errores de ingesta. Sin las peticiones a `/actuator`; un servicio sin tráfico no aparece |
+| `ShopLab · LLM & Cost` (`shoplab-llm-cost`) | Tokens (entrada, salida y total) y coste de referencia en las últimas 24 h, por día y acumulados desde el arranque, por modelo y consumidor; peticiones, p95, errores y fallbacks del gateway de modelos. Zona horaria UTC |
 | `ShopLab · Pods` (`shoplab-pods`) | Estado y disponibilidad de los pods del backend, reinicios, CPU y memoria del contenedor (solo en el clúster). En el k3s local de Floci CPU y memoria salen **sin datos**: el kubelet rechaza el scrape con `401` y no hay métricas de cAdvisor; en un clúster normal sí aparecen |
+
+### Límites de `ShopLab · LLM & Cost`
+
+- **6 h en el clúster**: en `dev` Prometheus guarda 6 h y sin volumen, así que los paneles «24 h» y «por día» muestran como
+  mucho las últimas 6 h y se pierden al reiniciar Prometheus. En compose se guardan 15 días; el valor diario solo se
+  comprueba allí.
+- **La primera petición no cuenta**: `increase()` no cuenta el valor con el que nace un contador, así que la primera
+  petición de cada modelo y consumidor tras arrancar el gateway aparece en los acumulados y no en los paneles «24 h».
+  `increase()` extrapola: el valor no tiene que coincidir con la suma exacta de tokens.
+- **Respaldo**: el consumo atendido por el modelo de respaldo sale con `requested_model="chat-fallback"`.
 
 Las rutas se agrupan por su plantilla (`/tickets/{id}`), no por el valor concreto, para no multiplicar las series. Las
 rutas que no existen se agrupan en `/**`.
