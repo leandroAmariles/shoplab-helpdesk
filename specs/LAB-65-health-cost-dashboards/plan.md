@@ -6,117 +6,101 @@
 
 ## Summary
 
-LAB-102 dejó la base de Prometheus + Grafana con paneles por servicio (`http.json`, `jvm.json`, `pods.json`) y LAB-84 desplegó el gateway LiteLLM con precios de referencia, pero hoy:
-1. No existe un dashboard agregado de **salud operativa** entre servicios (disponibilidad, latencia p95, errores). El criterio «lag de consumidores Kafka» queda **aplazado a F4** porque Kafka aún no existe en ningún repositorio.
-2. Ningún servicio exporta métricas de **tokens ni coste** a Prometheus (`litellm` solo escribe logs JSON a stdout vía `shoplab_callbacks.py`).
+LAB-102 dejó Prometheus + Grafana con paneles por servicio y LAB-84 el gateway LiteLLM con precios de referencia, pero:
 
-Esta implementación cubre ambos puntos en dos repositorios (`shoplab-helpdesk` y `shoplab-infra`) sin modificar los dashboards base de LAB-102 (evitando colisión con LAB-134) y sin añadir alertas de SLO ni k6 (alcance de LAB-97):
-- Habilitar el callback `prometheus` y `require_auth_for_metrics_endpoint: false` en `infra/litellm/config.yaml` (manteniendo `shoplab_callbacks.shoplab_logger` y privacidad de prompts).
-- Recoger `litellm:4000/metrics` en `prometheus.yml` (local) y mediante `ServiceMonitor` en `shoplab-infra` (clúster).
-- Añadir dos dashboards versionados en `infra/observability/dashboards/`: `health.json` (`ShopLab · Health`) y `llm-cost.json` (`ShopLab · LLM & Cost`), registrados en `infra/observability/kustomization.yaml`.
+1. No hay un panel agregado de salud (disponibilidad, p95, errores), y `gateway` y `catalog-service` no publican los
+   histogramas necesarios para el p95.
+2. Ningún componente publica métricas de tokens ni coste en Prometheus.
+
+El lag de consumidores Kafka queda aplazado a F4.
+
+El trabajo se reparte en cuatro repositorios, sin tocar los dashboards base de LAB-102 ni añadir alertas o k6:
+
+- `shoplab-gateway` y `shoplab-catalog-service`: histogramas de latencia (y etiqueta `application` en el gateway).
+- `shoplab-helpdesk`: callback `prometheus` de LiteLLM sin autenticación en `/metrics/`, con etiquetas sensibles excluidas
+  y puerto en loopback; job de Prometheus; dashboards `health.json` y `llm-cost.json`; documentación y ADR.
+- `shoplab-infra`: `ServiceMonitor` y `NetworkPolicy` de `litellm` y copia de su configuración.
 
 ## Technical Context
 
-**Language/Version**: YAML (LiteLLM, Prometheus, Kustomize, Kubernetes manifests), JSON (Grafana dashboards `schemaVersion: 41`), Bash (`check-dashboards.sh`).
+**Language/Version**: YAML (LiteLLM, Prometheus, Compose, Kustomize, Spring), JSON (Grafana `schemaVersion: 41`), Python
+(pruebas de `infra/litellm`), Java 21 (pruebas en gateway y catalog).
 
-**Primary Dependencies**:
-- `ghcr.io/berriai/litellm:1.110.2` (compose) / `v1.109.1` (`shoplab-infra`) con callback `prometheus`.
-- `kube-prometheus-stack` (clúster) y Prometheus + Grafana en perfil `observability` (compose).
-- `kustomize`, `kubeconform`, `jq`/`python3` para validación estática en CI.
+**Primary Dependencies**: `ghcr.io/berriai/litellm` `1.110.2` (compose) y `v1.109.1` (clúster); Spring Boot 4.1.2 con
+Actuator y Micrometer en gateway y catalog; `prom/prometheus:v3.16.0` y Grafana (compose); `kube-prometheus-stack`
+(clúster).
 
-**Storage**: Series temporales en Prometheus (`prometheus_data` en compose; retención de 6 h en clúster `dev`). Sin cambios de base de datos.
+**Storage**: series de Prometheus (`prometheus_data` en compose, 15 días; `dev`, 6 h sin volumen). Sin cambios de base de
+datos.
 
 **Testing**:
-- `shoplab-helpdesk`: `bash infra/observability/check-dashboards.sh`, `kustomize build infra/observability`, `docker compose -f infra/docker-compose.yml --profile observability config`, tests unitarios existentes de `infra/litellm/tests/`.
-- `shoplab-infra`: `make check` (`kustomize`, `policies`, `prom-rules`), `make up` (comprobación única de entorno).
+- `shoplab-gateway` y `shoplab-catalog-service`: prueba que falla primero sobre `/actuator/prometheus`; `mvn verify`.
+- `shoplab-helpdesk`: invariantes en `infra/litellm/tests/`, `check-dashboards.sh`, `kubectl kustomize`,
+  `docker compose config` y la verificación local del `quickstart.md`.
+- `shoplab-infra`: `make check` y la verificación en `dev`.
 
-**Target Platform**: Docker Compose local (`--profile observability`) y clúster k3s local (`dev` con Argo CD `shoplab-observability`).
+**Target Platform**: Docker Compose local (`--profile observability`) y clúster k3s local (`dev`).
 
-**Project Type**: Observabilidad e infraestructura como código repartida entre `shoplab-helpdesk` (fuente única de dashboards y config de LiteLLM, ADR-0009) y `shoplab-infra` (manifiestos K8s y `ServiceMonitor`).
+**Project Type**: observabilidad e infraestructura como código.
 
-**Performance Goals**: Targets de Prometheus en `UP` en < 60 s; métricas de tokens y coste visibles en Grafana en < 2 min tras una petición.
+**Performance Goals**: targets `UP` en menos de 60 s; tokens y coste visibles en menos de 2 minutos.
 
 **Constraints**:
-- Sin Kafka activo hasta F4: el criterio de lag de consumidores Kafka queda aplazado a F4 y fuera del alcance de LAB-65.
-- Retención de 6 h en clúster `dev`: los paneles diarios (`increase(...[24h])`) operan sobre la ventana disponible.
-- No modificar `http.json`, `jvm.json`, `pods.json` (en paralelo LAB-134 toca el dashboard base de LAB-102).
-- No añadir reglas SLO ni k6 (LAB-97).
+- Kafka fuera de alcance hasta F4.
+- En `dev` se ven como mucho 6 h; no se cambia la retención ni se añade volumen.
+- No modificar `http.json`, `jvm.json` ni `pods.json`; no añadir reglas SLO ni k6 (LAB-97).
 
 ## Constitution Check
 
-*GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
-
 | Principio | Estado | Notas |
 |---|---|---|
-| I. Modular Monolith First, Extract Later | N/A (solo observabilidad/infra) | Respeta la arquitectura multi-servicio actual (ADR-0031/0035) y no introduce Kafka antes de F4. |
-| II. Hexagonal Architecture and Domain Purity | PASS | No modifica código de dominio Java/Python; reutiliza el puerto/gateway existente (LiteLLM). |
-| III. English Identifiers, Typed Errors | PASS | UIDs, nombres de ficheros y recursos K8s en inglés; textos de UI/docs en español. |
-| IV. Test-First with Coverage Gate | PASS | Validación estática (`check-dashboards.sh`, `kustomize`, `make check`) antes de marcar completado; sin código Java nuevo. |
-| V. Evaluation-Driven RAG | N/A | No cambia prompts, chunking, embeddings ni retrieval. |
-| VI. Observability and Safe AI Handling | PASS | Expone tokens y coste sin prompts ni API keys; mantiene `turn_off_message_logging: true`. |
-| VII. Simplicity and Documented Decisions | PASS | Reutiliza LiteLLM como fuente única (YAGNI), sigue ADR-0009 (una sola copia de dashboards en `shoplab-helpdesk`). |
+| I. Modular Monolith First | N/A | Respeta los servicios actuales (ADR-0031/0035); no introduce Kafka. |
+| II. Hexagonal Architecture | PASS | No toca dominio ni casos de uso: solo configuración. |
+| III. English Identifiers, Typed Errors | PASS | Identificadores en inglés; textos en español. |
+| IV. Test-First with Coverage Gate | PASS | Pruebas que fallan primero para los histogramas y los invariantes del gateway de modelos. |
+| V. Evaluation-Driven RAG | N/A | No cambia prompts, chunking, embeddings ni recuperación. |
+| VI. Observability and Safe AI Handling | PASS | Sin prompts, claves ni sus hashes en las métricas (`research.md` D4). |
+| VII. Simplicity and Documented Decisions | PASS | LiteLLM como única fuente; ADR para `/metrics/` sin autenticación. |
 
-## Ficheros de Dashboards y Alertas (Coordinación con LAB-134 y LAB-97)
+## Ficheros
 
-### Ficheros que SE TOCAN en LAB-65
+### Se tocan
 
-- `shoplab-helpdesk/infra/observability/dashboards/health.json` *(nuevo)* — Dashboard `ShopLab · Health` (disponibilidad, latencia p95 y errores por servicio).
-- `shoplab-helpdesk/infra/observability/dashboards/llm-cost.json` *(nuevo)* — Dashboard `ShopLab · LLM & Cost` (tokens y coste por día, salud del gateway LiteLLM).
-- `shoplab-helpdesk/infra/observability/kustomization.yaml` *(modificado)* — Añade `shoplab-dashboard-health` y `shoplab-dashboard-llm-cost`.
-- `shoplab-helpdesk/infra/observability/prometheus/prometheus.yml` *(modificado)* — Añade job `litellm` (`litellm:4000/metrics`).
-- `shoplab-helpdesk/infra/litellm/config.yaml` *(modificado)* — Habilita callback `prometheus` junto a `shoplab_callbacks.shoplab_logger`.
-- `shoplab-infra/k8s/base/litellm/servicemonitor.yaml` *(nuevo)* — `ServiceMonitor` para `litellm` (`/metrics`).
-- `shoplab-infra/k8s/base/litellm/kustomization.yaml` *(modificado)* — Incluye `servicemonitor.yaml`.
-- `shoplab-infra/k8s/base/litellm/files/config.yaml` *(sincronizado)* — Copia sincronizada vía `scripts/sync-litellm-files.sh`.
+| Repositorio | Fichero |
+|---|---|
+| `shoplab-gateway` | `src/main/resources/application.yml`, `src/test/java/com/shoplab/gateway/ManagementEndpointsTest.java` |
+| `shoplab-catalog-service` | `src/main/resources/application.yml`, `src/test/java/com/shoplab/catalog/CatalogApiIntegrationTest.java` |
+| `shoplab-helpdesk` | `infra/litellm/config.yaml`, `infra/litellm/tests/test_config_invariants.py`, `infra/litellm/tests/test_compose_isolation.py` |
+| `shoplab-helpdesk` | `infra/docker-compose.yml`, `infra/.env.example` |
+| `shoplab-helpdesk` | `infra/observability/dashboards/{health,llm-cost}.json` (nuevos), `kustomization.yaml`, `prometheus/prometheus.yml` |
+| `shoplab-helpdesk` | `docs/observabilidad.md`, `docs/gateway-de-modelos.md`, `docs/adr/` (ADR nuevo e índice) |
+| `shoplab-infra` | `k8s/base/litellm/{servicemonitor.yaml (nuevo), kustomization.yaml, networkpolicy.yaml, files/}` |
+| `shoplab-infra` | `docs/observability.md`, `docs/gateway-de-modelos.md` |
 
-### Ficheros que NO SE TOCAN en LAB-65
+El job de despliegue de `gateway` y `catalog-service` actualiza solo sus `overlays/dev` en `shoplab-infra`.
 
-- `shoplab-helpdesk/infra/observability/dashboards/http.json` — Intacto (LAB-102 / paralelo con LAB-134).
-- `shoplab-helpdesk/infra/observability/dashboards/jvm.json` — Intacto (LAB-102 / paralelo con LAB-134).
-- `shoplab-helpdesk/infra/observability/dashboards/pods.json` — Intacto (LAB-102).
-- `shoplab-infra/k8s/base/alerts/prometheusrule.yaml` — Intacto (alertas SLO reservadas para LAB-97).
+### No se tocan
 
-## Project Structure
+`infra/observability/dashboards/{http,jvm,pods}.json`, `shoplab-infra/k8s/base/alerts/prometheusrule.yaml`.
 
-### Documentation (this feature)
+## Pull requests y orden de merge
 
-```text
-specs/LAB-65-health-cost-dashboards/
-├── plan.md
-├── research.md
-├── data-model.md
-├── quickstart.md
-├── contracts/
-│   └── dashboards-and-metrics.md
-└── tasks.md
-```
+1. **`shoplab-gateway`** y **`shoplab-catalog-service`** (independientes entre sí). Al fusionar, fusionar su PR de
+   release-please: publica la imagen y el despliegue actualiza `apps/<servicio>/overlays/dev` en `shoplab-infra`.
+2. **`shoplab-helpdesk`**: después de las releases, porque sube las versiones de `gateway` y `catalog-service` en compose a
+   las que declara `dev` (`make check-images`). Al fusionar, Argo CD ya publica los dashboards en `dev`.
+3. **`shoplab-infra`**: después de helpdesk, porque copia `infra/litellm` desde su `main` actualizado. La
+   `NetworkPolicy` y el `ServiceMonitor` van en el mismo PR.
+4. **Verificación en `dev`**.
 
-### Source Code (affected repositories)
+Entre los pasos 2 y 3 el dashboard de LLM aparece en `dev` sin datos.
 
-```text
-shoplab-helpdesk/
-└── infra/
-    ├── litellm/
-    │   └── config.yaml
-    └── observability/
-        ├── kustomization.yaml
-        ├── prometheus/
-        │   └── prometheus.yml
-        └── dashboards/
-            ├── health.json          # nuevo
-            └── llm-cost.json        # nuevo
+## Riesgos
 
-shoplab-infra/
-└── k8s/
-    └── base/
-        └── litellm/
-            ├── kustomization.yaml
-            ├── servicemonitor.yaml  # nuevo
-            └── files/
-                └── config.yaml      # sincronizado desde shoplab-helpdesk
-```
-
-**Structure Decision**: Se mantiene el patrón de fuente única de dashboards en `shoplab-helpdesk/infra/observability/` (ADR-0009), sincronizado automáticamente en el clúster por la Application `shoplab-observability`, y se añade únicamente el `ServiceMonitor` y la sincronización de `litellm/config.yaml` en `shoplab-infra`.
+- **Versión de LiteLLM**: nombres y etiquetas comprobados en `1.110.2` y `v1.109.1`. Si Dependabot la sube antes (PR #226),
+  repetir la verificación local.
+- **`NetworkPolicy`**: no comprobada en un clúster; la etiqueta del pod de Prometheus se confirma en T024.
+- **Rollout del gateway en `dev`**: con una réplica y `maxUnavailable: 1`, se corta unos segundos al desplegar.
 
 ## Complexity Tracking
 

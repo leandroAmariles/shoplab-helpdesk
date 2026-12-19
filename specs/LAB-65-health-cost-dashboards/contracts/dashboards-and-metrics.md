@@ -1,20 +1,22 @@
-# Contracts: Dashboards y Scrape de LiteLLM (LAB-65)
+# Contracts: Dashboards, recogida de LiteLLM e histogramas (LAB-65)
 
-## 1. Reglas de los Dashboards (`infra/observability/dashboards/*.json`)
+## 1. Reglas de los dashboards (`infra/observability/dashboards/*.json`)
 
 Todo dashboard nuevo debe pasar `bash infra/observability/check-dashboards.sh`:
 
-1. `uid` único y no vacío:
+1. `uid` y `title` únicos:
    - `health.json`: `"uid": "shoplab-health"`, `"title": "ShopLab · Health"`
    - `llm-cost.json`: `"uid": "shoplab-llm-cost"`, `"title": "ShopLab · LLM & Cost"`
-2. Variable `templating.list` obligatoria:
-   - `"name": "datasource"`, `"type": "datasource"`, `"query": "prometheus"`
-3. Ningún panel ni target puede fijar un `datasource.uid` literal: siempre `"uid": "${datasource}"`.
+2. Variable obligatoria en `templating.list`: `"name": "datasource"`, `"type": "datasource"`, `"query": "prometheus"`.
+3. Ningún panel ni target fija un `datasource.uid` literal: siempre `"uid": "${datasource}"`.
 4. `editable: false`, `schemaVersion: 41`, `tags: ["shoplab"]`.
+5. `llm-cost.json`: `"timezone": "utc"`, para que las marcas de los paneles por día sean medianoches UTC.
+
+Las consultas de cada panel son las de `data-model.md`.
 
 ## 2. Kustomization (`infra/observability/kustomization.yaml`)
 
-Se añaden dos entradas a `configMapGenerator` (manteniendo los 3 existentes de LAB-102):
+Dos entradas nuevas en `configMapGenerator`, además de las tres de LAB-102:
 
 ```yaml
   - name: shoplab-dashboard-health
@@ -25,13 +27,31 @@ Se añaden dos entradas a `configMapGenerator` (manteniendo los 3 existentes de 
       - dashboards/llm-cost.json
 ```
 
-## 3. Scrape de LiteLLM en Prometheus
+## 3. Gateway de modelos (`infra/litellm/config.yaml` y `infra/docker-compose.yml`)
 
-### Local (`shoplab-helpdesk/infra/observability/prometheus/prometheus.yml`)
+```yaml
+litellm_settings:
+  callbacks: [shoplab_callbacks.shoplab_logger, prometheus]
+  require_auth_for_metrics_endpoint: false
+  prometheus_exclude_labels: [hashed_api_key, client_ip, user_agent, user, user_email, end_user, api_base, route]
+  # el resto de claves de litellm_settings no cambia: turn_off_message_logging sigue en true
+```
+
+`general_settings.store_prompts_in_spend_logs` sigue en `false`.
+
+```yaml
+  litellm:
+    ports:
+      - "127.0.0.1:${LITELLM_PORT:-4000}:4000"
+```
+
+## 4. Recogida de LiteLLM
+
+### Local (`infra/observability/prometheus/prometheus.yml`)
 
 ```yaml
   - job_name: litellm
-    metrics_path: /metrics
+    metrics_path: /metrics/
     static_configs:
       - targets: ["litellm:4000"]
 ```
@@ -51,13 +71,48 @@ spec:
       app.kubernetes.io/name: litellm
   endpoints:
     - port: http
-      path: /metrics
+      path: /metrics/
       interval: 30s
 ```
 
-## 4. Callback de Prometheus en LiteLLM (`infra/litellm/config.yaml`)
+### Clúster (`shoplab-infra/k8s/base/litellm/networkpolicy.yaml`)
 
-En `litellm_settings`:
-- Añadir `"prometheus"` a `callbacks` junto a `"shoplab_callbacks.shoplab_logger"` (formato lista YAML para conservar ambos callbacks).
-- Añadir `require_auth_for_metrics_endpoint: false` para que Prometheus (compose y `ServiceMonitor` en k8s) pueda recoger `/metrics` sin token Bearer (`/metrics` no se publica en el Ingress).
-- Mantener `turn_off_message_logging: true` y `store_prompts_in_spend_logs: false`.
+Un elemento más en `from` de `litellm-ingress` (los dos selectores en el mismo elemento: se cumplen ambos):
+
+```yaml
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+```
+
+## 5. Histogramas de latencia (`src/main/resources/application.yml`)
+
+`shoplab-gateway`, bajo `management`:
+
+```yaml
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+        spring.cloud.gateway.requests: true
+```
+
+`shoplab-catalog-service`, bajo `management.metrics` (ya tiene `tags.application`):
+
+```yaml
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+```
+
+Contrato observable en `/actuator/prometheus`:
+
+| Servicio | Series que deben existir tras una petición |
+|---|---|
+| `gateway` | `http_server_requests_seconds_bucket`, `spring_cloud_gateway_requests_seconds_bucket`, etiqueta `application="gateway"` |
+| `catalog-service` | `http_server_requests_seconds_bucket` |
