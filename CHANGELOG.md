@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.39.0](https://github.com/leandroAmariles/shoplab-helpdesk/compare/v0.38.0...v0.39.0) (2026-12-19)
+
+
+### Features
+
+* **observability:** [LAB-134] add the R2DBC pool panel and document the service persistence ([#253](https://github.com/leandroAmariles/shoplab-helpdesk/issues/253)) ([d693cff](https://github.com/leandroAmariles/shoplab-helpdesk/commit/d693cff684b1552a0cd6dfa2be591c34ecaef5d7))
+
 ## [0.38.0](https://github.com/leandroAmariles/shoplab-helpdesk/compare/v0.37.0...v0.38.0) (2026-12-13)
 
 
