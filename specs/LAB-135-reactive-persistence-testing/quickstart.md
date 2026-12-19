@@ -23,17 +23,18 @@ Verifica en una sola ejecución con Docker:
 ## 2. Pruebas enfocadas (opcional para depurar rápido)
 
 ```bash
-./mvnw -B -ntp test -Dtest=ReactiveAdapterReferenceIntegrationTest,ReactiveTransactionRollbackIntegrationTest,BlockHoundJdbcDetectionTest,ReactivePersistenceArchitectureTest
+./mvnw -B -ntp test -Dtest=SharedContainerSurvivalIntegrationTest,ReactiveAdapterReferenceIntegrationTest,ReactiveTransactionRollbackIntegrationTest,BlockHoundJdbcDetectionTest,ReactivePersistenceArchitectureTest
 ```
 
 ## 3. Dependencias del BOM
 
 ```bash
-./mvnw -B -ntp dependency:tree -Dincludes='org.springframework.boot:spring-boot-testcontainers,org.testcontainers:testcontainers-r2dbc,io.projectreactor.tools:blockhound'
+./mvnw -B -ntp dependency:tree -Dincludes='org.springframework.boot:spring-boot-testcontainers,org.testcontainers:testcontainers-r2dbc,org.junit.platform:junit-platform-launcher,io.projectreactor.tools:blockhound'
 ```
 
-Confirmar que `spring-boot-testcontainers` (4.1.2) y `testcontainers-r2dbc` (2.0.5) vienen del BOM sin versión fijada a
-mano, `blockhound` resuelve `1.0.18.RELEASE` y `scram-client`/`scram-common` siguen en `3.3`.
+Confirmar que `spring-boot-testcontainers` (4.1.2), `testcontainers-r2dbc` (2.0.5) y `junit-platform-launcher` vienen
+del BOM sin versión fijada a mano, `blockhound` resuelve `1.0.18.RELEASE` y `scram-client`/`scram-common` siguen en
+`3.3`.
 
 ## 4. Entorno local (`shoplab-helpdesk`)
 

@@ -10,7 +10,8 @@ La historia no añade entidades de negocio ni cambia ningún esquema ni migraci�
   - `status VARCHAR(50) NOT NULL`
   - `created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP`
   - `updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP`
-- Cada prueba aísla sus datos (limpieza en `@BeforeEach` o identificadores únicos por escenario) para compartir el
-  contenedor único de `TestDatabase` sin acoplamiento de orden entre pruebas.
+- Cada prueba aísla sus datos mediante prefijos de `id` y valores de `status` únicos por escenario (además de limpieza en
+  `@BeforeEach` cuando aplique), ya que el contenedor compartido conserva filas insertadas por otras pruebas de la
+  plantilla (como `r2dbc-check`/`ACTIVE` de `R2dbcPersistenceIntegrationTest`).
 - El contrato que introduce esta historia es el de pruebas y arquitectura:
   [contracts/testing-contract.md](contracts/testing-contract.md).

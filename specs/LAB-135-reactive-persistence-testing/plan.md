@@ -22,9 +22,9 @@ evidencia de validación. Todas las decisiones técnicas verificadas están en [
 
 **Primary Dependencies**: Spring Boot 4.1.2 (WebFlux, Data R2DBC, Flyway, Actuator, OpenTelemetry); `r2dbc-postgresql`
 1.1.3 (`scram-client`/`scram-common` 3.3 por CVE-2026-53712, desviación de LAB-134). Nuevas dependencias de pruebas:
-`spring-boot-testcontainers` (BOM 4.1.2), `testcontainers-r2dbc` (BOM 2.0.5) e
-`io.projectreactor.tools:blockhound:1.0.18.RELEASE` (`test`). Ya presentes: `reactor-test`,
-`testcontainers-postgresql`, `archunit-junit5` 1.4.1.
+`spring-boot-testcontainers` (BOM 4.1.2), `testcontainers-r2dbc` (BOM 2.0.5),
+`org.junit.platform:junit-platform-launcher` (BOM) e `io.projectreactor.tools:blockhound:1.0.18.RELEASE` (`test`). Ya
+presentes: `reactor-test`, `testcontainers-postgresql`, `archunit-junit5` 1.4.1.
 
 **Storage**: PostgreSQL 16 con pgvector (`pgvector/pgvector:0.8.7-pg16`); reutiliza `template.service_entity` (`V1`),
 sin cambios de esquema.
@@ -87,7 +87,7 @@ No hay `requests.http`: la historia no añade ni modifica endpoints HTTP.
 
 ```text
 shoplab-service-template/
-├── pom.xml                                                                                 # +spring-boot-testcontainers, +testcontainers-r2dbc, +blockhound, surefire argLine
+├── pom.xml                                                                                 # +spring-boot-testcontainers, +testcontainers-r2dbc, +junit-platform-launcher, +blockhound, surefire argLine
 ├── README.md                                                                               # documenta base de pruebas, BlockHound y ArchUnit
 └── src/test/
     ├── resources/
@@ -97,26 +97,27 @@ shoplab-service-template/
         ├── ServiceSmokeTest.java                                                           # migra a la clase base
         ├── support/
         │   ├── TestDatabase.java                                                           # existente: singleton pgvector + register() para URLs a medida
-        │   ├── TestDatabaseConfiguration.java                                              # nuevo: @ServiceConnection (R2DBC + Flyway) + customizer search_path
-        │   └── ReactivePersistenceIntegrationTestBase.java                                 # nuevo: clase base abstracta
+        │   ├── TestDatabaseConfiguration.java                                              # nuevo: customizer search_path (sin bean Startable)
+        │   ├── ReactivePersistenceIntegrationTestBase.java                                 # nuevo: clase base abstracta con campo estático @ServiceConnection (R2DBC + Flyway)
+        │   └── SharedContainerSurvivalIntegrationTest.java                                 # nuevo: verifica imagen pgvector y supervivencia tras @DirtiesContext
         ├── persistence/
         │   ├── R2dbcPersistenceIntegrationTest.java                                        # migra a la clase base
         │   ├── FlywayBeforePoolIntegrationTest.java                                        # conserva TestDatabase.register (base vacía ad hoc)
-        │   ├── ReferenceServiceEntityAdapter.java                                          # nuevo (solo test): molde de adaptador R2DBC + errores tipados + transacciones
-        │   ├── ReactiveAdapterReferenceIntegrationTest.java                                # nuevo: StepVerifier (éxito, vacío, error tipado, cancelación de Flux)
-        │   └── ReactiveTransactionRollbackIntegrationTest.java                             # nuevo: rollback multi-escritura y commit con TransactionalOperator
+        │   ├── ReferenceServiceEntityAdapter.java                                          # nuevo (solo test): molde R2DBC + errores discriminados por SQLState + transacciones
+        │   ├── ReactiveAdapterReferenceIntegrationTest.java                                # nuevo: StepVerifier (éxito, vacío, 23505 vs 23502/SQL, cancelación de Flux + pool)
+        │   └── ReactiveTransactionRollbackIntegrationTest.java                             # nuevo: rollback multi-escritura verificado y commit con TransactionalOperator
         ├── observability/
         │   ├── DatabaseHealthAndMetricsTest.java                                           # migra a la clase base
         │   ├── DatabaseCorrelationTracingTest.java                                         # migra a la clase base
         │   └── DatabaseUnavailableReadinessTest.java                                       # conserva TestDatabase.register (puerto R2DBC cerrado)
         ├── blockhound/
         │   ├── BlockHoundSessionListener.java                                              # nuevo
-        │   ├── TemplateBlockHoundIntegration.java                                          # nuevo: cero excepciones JDBC
-        │   └── BlockHoundJdbcDetectionTest.java                                            # nuevo: prueba negativa JDBC + positiva R2DBC
+        │   ├── TemplateBlockHoundIntegration.java                                          # nuevo: cero excepciones JDBC ni comodines
+        │   └── BlockHoundJdbcDetectionTest.java                                            # nuevo: prueba negativa JDBC, positiva R2DBC y cero permisos en integración
         └── architecture/
             ├── HexagonalArchitectureTest.java                                              # existente sin cambios de alcance
-            ├── ReactivePersistenceArchitectureRules.java                                   # nuevo: regla JDBC/BlockingCalls + sobrecarga transitoria
-            ├── ReactivePersistenceArchitectureTest.java                                    # nuevo: producción + autoverificación con fixtures
+            ├── ReactivePersistenceArchitectureRules.java                                   # nuevo: CompositeArchRule con allowEmptyShould(true) + sobrecarga transitoria
+            ├── ReactivePersistenceArchitectureTest.java                                    # nuevo: producción + autoverificación con fixtures y controles negativos
             └── violations/                                                                 # nuevo: fixtures negativos y positivos (excluidos de producción)
                 ├── BlockingCalls.java
                 ├── UsesJavaSql.java
@@ -126,7 +127,9 @@ shoplab-service-template/
                 ├── UsesBlockingCalls.java
                 ├── ModuleSchemaMigrator.java
                 ├── flyway/AllowedFlywayConfig.java
-                └── transitional/LegacyJdbcAdapter.java
+                └── transitional/
+                    ├── LegacyJdbcAdapter.java
+                    └── DatabaseConfig.java
 
 shoplab-helpdesk/
 ├── docs/fases/F5-creacion-de-servicios-desde-plantilla.md                                  # actualiza sección de verificación, BlockHound y ArchUnit
@@ -155,9 +158,9 @@ LAB-136 a LAB-140). No cambian contratos HTTP, eventos, `shoplab-contracts` ni `
 | Riesgo | Qué se hace |
 | --- | --- |
 | `@ServiceConnection` borra `spring.r2dbc.properties.schema` | `TestDatabaseConfiguration` registra un `ConnectionFactoryOptionsBuilderCustomizer` que copia `R2dbcProperties.getProperties()`; `R2dbcPersistenceIntegrationTest` lo verifica contra `SHOW search_path` y consulta sin esquema |
-| Spring cierra el contenedor singleton entre clases con contextos distintos | `@Bean(destroyMethod = "")` en `TestDatabaseConfiguration`; toda la suite en `./mvnw verify` confirma que ningún test posterior pierde PostgreSQL |
+| Spring cierra el contenedor singleton entre clases con contextos distintos | Declarar `@ServiceConnection` en un campo `static final PostgreSQLContainer` de la clase base (sin bean `Startable`, ya que `TestcontainersLifecycleBeanPostProcessor` cerraría incluso un `@Bean(destroyMethod = "")`); `SharedContainerSurvivalIntegrationTest` lo verifica cerrando un contexto con `@DirtiesContext` |
 | BlockHound detecta un bloqueo inesperado de Spring Boot 4.1.2 / OpenTelemetry / Logstash en la plantilla | Ejecutar toda la suite existente al activar BlockHound; si aparece un bloqueo ajeno a JDBC, aislar clase y método exactos y documentar el motivo; **nunca** permitir JDBC ni comodines |
-| Checkstyle o PMD fallan en fixtures de ArchUnit (imports intencionales o parámetros sin uso) | Escribir los fixtures con usos reales de cada tipo prohibido (sin imports sin usar ni parámetros muertos) y validar con `./mvnw verify` |
+| Checkstyle o PMD fallan en fixtures de ArchUnit (imports intencionales o parámetros sin uso) | Escribir los fixtures con usos reales de cada tipo prohibido (sin imports sin usar ni parámetros muertos) y verificar Checkstyle y PMD efectivamente en la implementación mediante `./mvnw -B -ntp verify` |
 | Trivy falla por una dependencia nueva | Comprobar `dependency:tree` y la CI del PR; mantener `scram` 3.3 (LAB-134) y recordar esa desviación para LAB-136 a LAB-140 |
 
 ## Complexity Tracking
