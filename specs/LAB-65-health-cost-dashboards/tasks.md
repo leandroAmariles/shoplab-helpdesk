@@ -15,37 +15,37 @@ No se genera `requests.http`: no se añade ni cambia ningún endpoint de la API 
 
 ## Phase 1: `shoplab-gateway` (US1)
 
-- [ ] T001 [US1] En `shoplab-gateway/src/test/java/com/shoplab/gateway/ManagementEndpointsTest.java`, ampliar `metricsAreExposedByRoute` para exigir `spring_cloud_gateway_requests_seconds_bucket`, `http_server_requests_seconds_bucket` y `application="gateway"`; ejecutar y ver que falla.
-- [ ] T002 [US1] Añadir a `shoplab-gateway/src/main/resources/application.yml` la configuración de `contracts/dashboards-and-metrics.md` §5.
-- [ ] T003 [US1] `mvn verify`, PR `feat(observability): [LAB-65] publish latency histograms and the application label`, fusionar, fusionar el PR de release y confirmar el tag, la imagen y el nuevo `newTag` en `shoplab-infra/apps/gateway/overlays/dev/kustomization.yaml`.
+- [x] T001 [US1] En `shoplab-gateway/src/test/java/com/shoplab/gateway/ManagementEndpointsTest.java`, ampliar `metricsAreExposedByRoute` para exigir `spring_cloud_gateway_requests_seconds_bucket`, `http_server_requests_seconds_bucket` y `application="gateway"`; ejecutar y ver que falla.
+- [x] T002 [US1] Añadir a `shoplab-gateway/src/main/resources/application.yml` la configuración de `contracts/dashboards-and-metrics.md` §5.
+- [ ] T003 [US1] `mvn verify`, PR `feat(observability): [LAB-65] publish latency histograms and the application label`, fusionar, fusionar el PR de release y confirmar el tag, la imagen y el nuevo `newTag` en `shoplab-infra/apps/gateway/overlays/dev/kustomization.yaml`. **Pendiente**: PR gateway#15 abierto; faltan CI, fusión, el PR de release y el `newTag` de `dev`.
 
 ## Phase 2: `shoplab-catalog-service` (US1)
 
-- [ ] T004 [P] [US1] En `shoplab-catalog-service/src/test/java/com/shoplab/catalog/CatalogApiIntegrationTest.java`, añadir un caso (con `management.prometheus.metrics.export.enabled=true`) que pida `/api/catalog/categories` y exija `http_server_requests_seconds_bucket` en `/actuator/prometheus`; ver que falla.
-- [ ] T005 [US1] Añadir a `shoplab-catalog-service/src/main/resources/application.yml` la configuración de `contracts` §5.
-- [ ] T006 [US1] `mvn verify`, PR `feat(observability): [LAB-65] publish HTTP latency histograms`, fusionar, fusionar el PR de release y confirmar tag, imagen y `newTag` en `shoplab-infra/apps/catalog-service/overlays/dev/kustomization.yaml`.
+- [x] T004 [P] [US1] En `shoplab-catalog-service/src/test/java/com/shoplab/catalog/CatalogApiIntegrationTest.java`, añadir un caso (con `management.prometheus.metrics.export.enabled=true`) que pida `/api/catalog/categories` y exija `http_server_requests_seconds_bucket` en `/actuator/prometheus`; ver que falla.
+- [x] T005 [US1] Añadir a `shoplab-catalog-service/src/main/resources/application.yml` la configuración de `contracts` §5.
+- [ ] T006 [US1] `mvn verify`, PR `feat(observability): [LAB-65] publish HTTP latency histograms`, fusionar, fusionar el PR de release y confirmar tag, imagen y `newTag` en `shoplab-infra/apps/catalog-service/overlays/dev/kustomization.yaml`. **Pendiente**: PR catalog#16 abierto; faltan CI, fusión, el PR de release y el `newTag` de `dev`.
 
 ---
 
 ## Phase 3: `shoplab-helpdesk`, gateway de modelos (US2)
 
-- [ ] T007 [US2] Pruebas que fallan primero: en `shoplab-helpdesk/infra/litellm/tests/test_config_invariants.py`, que `callbacks` contenga `shoplab_callbacks.shoplab_logger` y `prometheus`, que `require_auth_for_metrics_endpoint` sea `false` y que `prometheus_exclude_labels` contenga las ocho etiquetas de FR-004; en `test_compose_isolation.py`, que el puerto de `litellm` tenga `host_ip` `127.0.0.1`.
-- [ ] T008 [US2] Aplicar `contracts` §3 en `shoplab-helpdesk/infra/litellm/config.yaml`.
-- [ ] T009 [US2] Publicar `litellm` en `127.0.0.1` en `shoplab-helpdesk/infra/docker-compose.yml` y decirlo en el comentario de `LITELLM_PORT` de `infra/.env.example`.
-- [ ] T010 [P] [US2] Añadir el job `litellm` (`contracts` §4) a `shoplab-helpdesk/infra/observability/prometheus/prometheus.yml`.
+- [x] T007 [US2] Pruebas que fallan primero: en `shoplab-helpdesk/infra/litellm/tests/test_config_invariants.py`, que `callbacks` contenga `shoplab_callbacks.shoplab_logger` y `prometheus`, que `require_auth_for_metrics_endpoint` sea `false` y que `prometheus_exclude_labels` contenga las ocho etiquetas de FR-004; en `test_compose_isolation.py`, que el puerto de `litellm` tenga `host_ip` `127.0.0.1`.
+- [x] T008 [US2] Aplicar `contracts` §3 en `shoplab-helpdesk/infra/litellm/config.yaml`.
+- [x] T009 [US2] Publicar `litellm` en `127.0.0.1` en `shoplab-helpdesk/infra/docker-compose.yml` y decirlo en el comentario de `LITELLM_PORT` de `infra/.env.example`.
+- [x] T010 [P] [US2] Añadir el job `litellm` (`contracts` §4) a `shoplab-helpdesk/infra/observability/prometheus/prometheus.yml`.
 
 ## Phase 4: `shoplab-helpdesk`, dashboards (US1 y US2)
 
-- [ ] T011 [P] [US1] Crear `shoplab-helpdesk/infra/observability/dashboards/health.json` con los paneles de `data-model.md` §1.
-- [ ] T012 [P] [US2] Crear `shoplab-helpdesk/infra/observability/dashboards/llm-cost.json` con los paneles y descripciones de `data-model.md` §2.
-- [ ] T013 [US1] [US2] Registrar ambos en `shoplab-helpdesk/infra/observability/kustomization.yaml`.
-- [ ] T014 [US1] Subir en `shoplab-helpdesk/infra/docker-compose.yml` las versiones por defecto de `gateway` y `catalog-service` a las de T003 y T006, y `GATEWAY_IMAGE` en `infra/.env.example` (y en el `infra/.env` local si la fija); `make check-images` sin diferencias en esas dos.
+- [x] T011 [P] [US1] Crear `shoplab-helpdesk/infra/observability/dashboards/health.json` con los paneles de `data-model.md` §1.
+- [x] T012 [P] [US2] Crear `shoplab-helpdesk/infra/observability/dashboards/llm-cost.json` con los paneles y descripciones de `data-model.md` §2.
+- [x] T013 [US1] [US2] Registrar ambos en `shoplab-helpdesk/infra/observability/kustomization.yaml`.
+- [ ] T014 [US1] Subir en `shoplab-helpdesk/infra/docker-compose.yml` las versiones por defecto de `gateway` y `catalog-service` a las de T003 y T006, y `GATEWAY_IMAGE` en `infra/.env.example` (y en el `infra/.env` local si la fija); `make check-images` sin diferencias en esas dos. **Pendiente**: necesita las versiones de T003 y T006 ya publicadas.
 
 ## Phase 5: `shoplab-helpdesk`, documentación y validación
 
-- [ ] T015 [P] Actualizar `shoplab-helpdesk/docs/observabilidad.md` (tabla de dashboards y límite de 6 h) y `docs/gateway-de-modelos.md` (`/metrics/`, etiquetas excluidas, puerto en loopback).
-- [ ] T016 [P] Escribir el ADR «Métricas de LiteLLM sin autenticación» en `shoplab-helpdesk/docs/adr/` (siguiente número libre) a partir de `research.md` D4 y añadirlo a `docs/adr/README.md`.
-- [ ] T017 [US1] [US2] Validar: `bash infra/observability/check-dashboards.sh`, `kubectl kustomize infra/observability` (5 ConfigMaps), `docker compose -f infra/docker-compose.yml --profile observability config -q`, `cd infra/litellm && uv run pytest`, y la verificación local del `quickstart.md` §2 (SC-002 a SC-006).
+- [x] T015 [P] Actualizar `shoplab-helpdesk/docs/observabilidad.md` (tabla de dashboards y límite de 6 h) y `docs/gateway-de-modelos.md` (`/metrics/`, etiquetas excluidas, puerto en loopback).
+- [x] T016 [P] Escribir el ADR «Métricas de LiteLLM sin autenticación» en `shoplab-helpdesk/docs/adr/` (siguiente número libre) a partir de `research.md` D4 y añadirlo a `docs/adr/README.md`.
+- [x] T017 [US1] [US2] Validar: `bash infra/observability/check-dashboards.sh`, `kubectl kustomize infra/observability` (5 ConfigMaps), `docker compose -f infra/docker-compose.yml --profile observability config -q`, `cd infra/litellm && uv run pytest`, y la verificación local del `quickstart.md` §2 (SC-002 a SC-006). Hecho en local con LiteLLM `1.110.2` (Dependabot #226 sigue sin fusionar). `gateway` e `ingest` salieron DOWN solo por el entorno de la prueba (el puerto 8080 del host respondía 404 desde un contenedor e `ingest` no estaba en el proyecto de prueba); SC-005 queda para después de T014, con las imágenes nuevas.
 
 **Checkpoint**: PR `feat(observability): [LAB-65] health and LLM cost dashboards`; fusionar antes de `shoplab-infra`.
 
