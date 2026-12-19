@@ -129,7 +129,8 @@ services:
       CLOUD_PROVIDER_MODEL: ${CLOUD_PROVIDER_MODEL:-}
       CLOUD_PROVIDER_API_BASE: ${CLOUD_PROVIDER_API_BASE:-}
     ports:
-      - "${LITELLM_PORT:-4000}:4000"
+      # Solo loopback (LAB-65): /metrics/ no pide autenticacion, asi que la red local no debe llegar a este puerto.
+      - "127.0.0.1:${LITELLM_PORT:-4000}:4000"
     networks:
       - default
       - models

@@ -36,6 +36,13 @@ scrape_configs:
     static_configs:
       - targets: ["host.docker.internal:8085"]
 
+  # El gateway de modelos (LAB-84): tokens, coste y salud por modelo (LAB-65). /metrics/ lleva la barra final: sin ella
+  # redirige. Se llega por el nombre del servicio en la red del proyecto, sin autenticacion (ADR-0042).
+  - job_name: litellm
+    metrics_path: /metrics/
+    static_configs:
+      - targets: ["litellm:4000"]
+
   # El servicio ingest corre en compose (LAB-20): se llega por el nombre del servicio en la red del proyecto.
   - job_name: ingest
     metrics_path: /metrics
