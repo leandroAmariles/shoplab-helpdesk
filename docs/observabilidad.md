@@ -56,7 +56,8 @@ cd backend && SERVER_PORT=8081 ./mvnw spring-boot:run                           
 ## En el clúster local
 
 Lo despliega `shoplab-infra` (ver su `docs/observability.md`): el backend aparece como objetivo `backend` en Prometheus, la
-alerta `BackendDown` en Alertmanager y los cinco dashboards en Grafana, sin pasos manuales tras `make up`. Dos matices del
+alerta `BackendDown` en Alertmanager y los cinco dashboards en Grafana, sin pasos manuales tras `make up`. Grafana es opcional y
+no se instala por defecto: `make up OPTIONAL_COMPONENTS=grafana`. Dos matices del
 entorno local (k3s de Floci):
 
 - El objetivo tarda unos 2-3 minutos en aparecer tras crearse el `ServiceMonitor`, y en ese rato `BackendDown` puede pasar por

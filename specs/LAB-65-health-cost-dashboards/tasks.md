@@ -17,13 +17,13 @@ No se genera `requests.http`: no se añade ni cambia ningún endpoint de la API 
 
 - [x] T001 [US1] En `shoplab-gateway/src/test/java/com/shoplab/gateway/ManagementEndpointsTest.java`, ampliar `metricsAreExposedByRoute` para exigir `spring_cloud_gateway_requests_seconds_bucket`, `http_server_requests_seconds_bucket` y `application="gateway"`; ejecutar y ver que falla.
 - [x] T002 [US1] Añadir a `shoplab-gateway/src/main/resources/application.yml` la configuración de `contracts/dashboards-and-metrics.md` §5.
-- [ ] T003 [US1] `mvn verify`, PR `feat(observability): [LAB-65] publish latency histograms and the application label`, fusionar, fusionar el PR de release y confirmar el tag, la imagen y el nuevo `newTag` en `shoplab-infra/apps/gateway/overlays/dev/kustomization.yaml`. **Pendiente**: PR gateway#15 abierto; faltan CI, fusión, el PR de release y el `newTag` de `dev`.
+- [ ] T003 [US1] `mvn verify`, PR `feat(observability): [LAB-65] publish latency histograms and the application label`, fusionar, fusionar el PR de release y confirmar el tag, la imagen y el nuevo `newTag` en `shoplab-infra/apps/gateway/overlays/dev/kustomization.yaml`. **Pendiente**: PR gateway#15 abierto con CI en verde; faltan fusión, el PR de release y el `newTag` de `dev`.
 
 ## Phase 2: `shoplab-catalog-service` (US1)
 
 - [x] T004 [P] [US1] En `shoplab-catalog-service/src/test/java/com/shoplab/catalog/CatalogApiIntegrationTest.java`, añadir un caso (con `management.prometheus.metrics.export.enabled=true`) que pida `/api/catalog/categories` y exija `http_server_requests_seconds_bucket` en `/actuator/prometheus`; ver que falla.
 - [x] T005 [US1] Añadir a `shoplab-catalog-service/src/main/resources/application.yml` la configuración de `contracts` §5.
-- [ ] T006 [US1] `mvn verify`, PR `feat(observability): [LAB-65] publish HTTP latency histograms`, fusionar, fusionar el PR de release y confirmar tag, imagen y `newTag` en `shoplab-infra/apps/catalog-service/overlays/dev/kustomization.yaml`. **Pendiente**: PR catalog#16 abierto; faltan CI, fusión, el PR de release y el `newTag` de `dev`.
+- [ ] T006 [US1] `mvn verify`, PR `feat(observability): [LAB-65] publish HTTP latency histograms`, fusionar, fusionar el PR de release y confirmar tag, imagen y `newTag` en `shoplab-infra/apps/catalog-service/overlays/dev/kustomization.yaml`. **Pendiente**: PR catalog#16 abierto con CI en verde; faltan fusión, el PR de release y el `newTag` de `dev`.
 
 ---
 
@@ -45,7 +45,7 @@ No se genera `requests.http`: no se añade ni cambia ningún endpoint de la API 
 
 - [x] T015 [P] Actualizar `shoplab-helpdesk/docs/observabilidad.md` (tabla de dashboards y límite de 6 h) y `docs/gateway-de-modelos.md` (`/metrics/`, etiquetas excluidas, puerto en loopback).
 - [x] T016 [P] Escribir el ADR «Métricas de LiteLLM sin autenticación» en `shoplab-helpdesk/docs/adr/` (siguiente número libre) a partir de `research.md` D4 y añadirlo a `docs/adr/README.md`.
-- [x] T017 [US1] [US2] Validar: `bash infra/observability/check-dashboards.sh`, `kubectl kustomize infra/observability` (5 ConfigMaps), `docker compose -f infra/docker-compose.yml --profile observability config -q`, `cd infra/litellm && uv run pytest`, y la verificación local del `quickstart.md` §2 (SC-002 a SC-006). Hecho en local con LiteLLM `1.110.2` (Dependabot #226 sigue sin fusionar). `gateway` e `ingest` salieron DOWN solo por el entorno de la prueba (el puerto 8080 del host respondía 404 desde un contenedor e `ingest` no estaba en el proyecto de prueba); SC-005 queda para después de T014, con las imágenes nuevas.
+- [ ] T017 [US1] [US2] Validar: `bash infra/observability/check-dashboards.sh`, `kubectl kustomize infra/observability` (5 ConfigMaps), `docker compose -f infra/docker-compose.yml --profile observability config -q`, `cd infra/litellm && uv run pytest`, y la verificación local del `quickstart.md` §2 (SC-002 a SC-006). **Parcial**: hecho en local con LiteLLM `1.110.2` (Dependabot #226 sigue sin fusionar) todo salvo SC-005 y el target `gateway`. `gateway` e `ingest` salieron DOWN solo por el entorno de la prueba (el puerto 8080 del host respondía 404 desde un contenedor e `ingest` no estaba en el proyecto de prueba). **Falta**: repetir SC-002 y SC-005 (p95 de `gateway`, `catalog-service` y `routeId="catalog"`) con las imágenes nuevas, después de T014; entonces se marca.
 
 **Checkpoint**: PR `feat(observability): [LAB-65] health and LLM cost dashboards`; fusionar antes de `shoplab-infra`.
 
