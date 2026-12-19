@@ -103,9 +103,33 @@ e incluye el panel "Pool R2DBC".
 | US3-2: span de la consulta sin valores | `DatabaseCorrelationTracingTest` |
 | US3-3: sin cruces entre peticiones concurrentes | `DatabaseCorrelationTracingTest` (50 peticiones a la vez) |
 | US4-1: `R2DBC_URL` sin cambiar las variables JDBC | T021 |
-| US4-2: `make up` deja los servicios sanos | **Pendiente (T028)**, tras fusionar `shoplab-infra` |
+| US4-2: `make up` deja los servicios sanos | T028 (más abajo): los cuatro servicios quedan listos |
 
 No hay cambios en ningún repositorio `shoplab-*-service`.
+
+## Despliegue en `dev` (T028)
+
+Del 2026-12-19, con los tres PR fusionados (`shoplab-infra#70` el último, a las 13:37Z) y el clúster de `dev` detenido
+desde antes: al reanudarlo, Argo CD sincronizó `main` y reinició los cuatro servicios.
+
+- **Cómo se ejecutó**: `make -C shoplab-infra up`, desde el checkout de infra que guarda el estado del entorno, y no
+  `make up` de `shoplab-helpdesk`. Su paso previo `deps` habría recreado `shoplab-postgres-1` y `shoplab-ollama-1`, que
+  el compose del usuario tenía en marcha, y cambiado Ollama de 0.40.8 a 0.40.16. Se omitió para no reiniciar su base ni
+  sus servicios; las bases ya existían. Los túneles de 8080 y 4000 no se abrieron: esos puertos los ocupa ese compose.
+  Los pods se comprobaron con el kubeconfig del entorno.
+- **Servicios** (`kubectl -n shoplab-dev get pods` y `wait --for=condition=Available`):
+
+| Servicio | Pod | Listo | Reinicios | `ConfigMap` | `R2DBC_URL` |
+| --- | --- | --- | --- | --- | --- |
+| `eval-service` | `eval-service-bc79dfc65-prhj7` | 1/1 | 0 | `eval-service-config-9g69g9m8bd` | `r2dbc:postgresql://postgres:5432/eval` |
+| `catalog-service` | `catalog-service-7b9bdfbb97-nxmpz` | 1/1 | 0 | `catalog-service-config-788948hcgh` | `r2dbc:postgresql://postgres:5432/catalog` |
+| `chat-service` | `chat-service-6fd9ff988c-bqfg9` | 1/1 | 0 | `chat-service-config-bbdd2gm2t2` | `r2dbc:postgresql://postgres:5432/chat` |
+| `retrieval-service` | `retrieval-service-6c4fc5f44b-wbhf8` | 1/1 | 0 | `retrieval-service-config-bf8kkmfgg9` | `r2dbc:postgresql://postgres:5432/retrieval` |
+
+  Los nombres con hash de los `ConfigMap` coinciden con los del render de `shoplab-infra#70`. Las `Application` de
+  los cuatro están `Synced` y `Healthy`.
+- **Fuera del alcance, solo como estado**: tras reanudar el clúster, `litellm` tardó en quedar listo (pasó de `0/1` a
+  `1/1`) y `shoplab-root` figuraba `Degraded` y `shoplab-dev` `Progressing` en la primera consulta. No se investigó.
 
 ## Notas
 
