@@ -1,0 +1,95 @@
+# Contrato: patrón de migración de un servicio a R2DBC
+
+Lo fija `shoplab-eval-service` (la primera migración real) y lo reutilizan LAB-137 (`catalog-service`), LAB-139
+(`chat-service`) y LAB-140 (`retrieval-service`). Parte de ADR-0041, de la plantilla (LAB-134) y de la base de pruebas
+(LAB-135). Cada punto dice **qué se fija** y **dónde está** en `eval-service` (rutas desde `shoplab-eval-service/`; el
+nombre exacto lo confirma la implementación y se actualiza aquí).
+
+## 1. Modo de persistencia
+
+- Propiedad `shoplab.persistence.mode=jdbc|r2dbc`, **`r2dbc` por defecto**. Un valor distinto impide arrancar y el mensaje
+  nombra la propiedad.
+- Cada adaptador lleva `@ConditionalOnProperty(prefix = "shoplab.persistence", name = "mode", havingValue = "<modo>")`; el de
+  R2DBC añade `matchIfMissing = true`.
+- Adaptadores JDBC en el subpaquete `infrastructure/out/persistence/jdbc/`; los R2DBC, en
+  `infrastructure/out/persistence/r2dbc/`. El subpaquete JDBC se borra entero al retirar JDBC.
+- Dónde: `src/main/java/com/shoplab/eval/shared/config/` (propiedad) y `…/infrastructure/out/persistence/`.
+
+## 2. `DataSource` y Flyway
+
+- En modo `r2dbc` **no existe bean `DataSource`**. Flyway migra con un `DataSource` privado construido de
+  `spring.datasource.*` que se cierra al terminar y que recibe `ModuleSchemaMigrator` sin ser bean.
+- En modo `jdbc` el servicio declara su `DataSource` de forma explícita, condicionado al modo.
+- Los adaptadores R2DBC llevan `@DependsOn("moduleSchemaMigrator")`; ningún bean adquiere una conexión reactiva mientras se
+  crea el contexto.
+- Dónde: `shared/config/DatabaseConfig.java` (transitoria: se simplifica al retirar JDBC).
+
+## 3. Configuración
+
+- `spring.r2dbc.*` como la plantilla: `R2DBC_URL`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `search_path` con el esquema del
+  servicio **y `public`**, pool (`initial-size` 2, `max-size` 10, `max-idle-time` 10m, `max-acquire-time` 5s,
+  `validation-query`).
+- `spring.datasource.*` se conserva (JDBC y Flyway) y no cambia de nombre: `dev` y el compose alimentan las mismas variables.
+- Readiness incluye `r2dbc` en los dos modos; `r2dbc.pool.*` se publica en `/actuator/prometheus`.
+- Dependencias sin versión (BOM de Spring Boot) y fijación `scram` 3.3 mientras el driver traiga 3.2 (CVE-2026-53712).
+- Dónde: `pom.xml`, `src/main/resources/application.yml`.
+
+## 4. Tipos con el driver
+
+| Tipo | Escribir | Leer |
+| --- | --- | --- |
+| `jsonb` | `String` con `::jsonb` (o `Json.of`) | `col::text` y la conversión de hoy |
+| `timestamptz` | `OffsetDateTime` en UTC | `OffsetDateTime` → `Instant` |
+| `numeric` | — | `BigDecimal` |
+| `text[]` | `String[]` | `String[]`; nulo → lista vacía |
+| nulo | `bindNull(n, Tipo.class)` (un ayudante), nunca `bind(n, null)` | `Boolean`/`String` nulos sin `wasNull` |
+
+La conversión de filas y de `jsonb` que no usa tipos JDBC va en un componente fuera del paquete JDBC.
+Dónde: `infrastructure/out/persistence/` (componente común) y las pruebas de tipos en los dos sentidos.
+
+## 5. Transacciones
+
+- `TransactionalOperator.transactional(...)` envuelve la cadena completa de una operación de escritura; los pasos con orden
+  observable van con `concatMap`.
+- La traducción de errores va **fuera** de la transacción, para que el rollback ocurra antes de traducir.
+- Escribir por lotes no está probado (LAB-138): se inserta fila a fila.
+- Cancelar la suscripción deshace la transacción y devuelve la conexión al pool (prueba con `r2dbc.pool.acquired == 0`).
+
+## 6. Errores
+
+- Se decide por tipo de excepción, `SQLState` y nombre de restricción, no por texto de mensaje (solo de respaldo para el nombre).
+- `DuplicateKeyException` por la restricción que corresponde → conflicto tipado; otra `DataIntegrityViolationException`
+  → entrada inválida; el resto de `DataAccessException`, `TransactionException` y `R2dbcException` sin traducir (por ejemplo
+  el timeout del pool) → indisponible.
+- Ningún error repite datos de negocio. Los errores salen por el `GlobalExceptionHandler`, nunca como `ResponseEntity`.
+
+## 7. Pruebas
+
+- Base de LAB-135: `@ServiceConnection(type = {R2dbcConnectionDetails.class, FlywayConnectionDetails.class})` en un campo
+  estático, `TestDatabaseConfiguration` que conserva el `search_path`, ningún bean `Startable` que cierre el contenedor.
+- Una batería abstracta de los puertos con una subclase por modo y una prueba cruzada (escribe uno, lee el otro).
+- `StepVerifier` con plazo (`verify(Duration)`), sin `.block()` en las cadenas probadas; sembrar y limpiar con `DatabaseClient`.
+- BlockHound sin permisos JDBC; cada permiso no JDBC nombra clase y método y su motivo.
+- Pruebas de contrato HTTP y de equivalencia con las consultas documentadas: sin tocar.
+
+## 8. Arquitectura
+
+- Copiar `ReactivePersistenceArchitectureRules` y sus fixtures. En la release de convivencia:
+  `noJdbcOutsideFlyway(List.of("..persistence.jdbc..", "..blocking.."), List.of("DatabaseConfig"))`. Al retirar JDBC:
+  `noJdbcOutsideFlyway()` sin parámetros.
+- `BlockingCalls` solo se usa desde el paquete JDBC.
+
+## 9. Entornos y release
+
+1. `shoplab-infra` fija `SHOPLAB_PERSISTENCE_MODE=jdbc` para el servicio en `dev` **antes** de publicar la release: el job de
+   despliegue del servicio actualiza la imagen de `dev` en cada release.
+2. El `docker compose` de `shoplab-helpdesk` sube la imagen y añade `R2DBC_URL`: local ejercita `r2dbc`.
+3. Activar `r2dbc` en `dev` es un solo commit en `shoplab-infra` (LAB-142); volver atrás es poner `jdbc`.
+4. JDBC se retira cuando el servicio ha pasado al menos una release en `dev` con `r2dbc` sin errores ni alertas nuevas.
+
+## 10. Lo que cada historia siguiente añade por su cuenta
+
+- **LAB-137 / LAB-139**: cancelación real con `cancelRequest()` y `statement_timeout` por rama; pgvector con el códec del driver.
+- **LAB-138**: escritura por lotes.
+- **LAB-141**: medición de rendimiento.
+- **LAB-112**: la fila del `outbox` en la misma transacción reactiva.
