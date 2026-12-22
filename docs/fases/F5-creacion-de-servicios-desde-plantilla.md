@@ -144,7 +144,8 @@ fuente (principio 4): no hay una librería Maven compartida.
   ocurrió dentro de la transacción antes del fallo y que una consulta posterior no encuentra nada; también prueba el
   commit.
 * **BlockHound sin excepciones JDBC**: `BlockHoundSessionListener` lo instala una vez por sesión y
-  `TemplateBlockHoundIntegration` no permite nada (ni JDBC ni comodines). `BlockHoundJdbcDetectionTest` demuestra que
+  `TemplateBlockHoundIntegration` no permite JDBC ni comodines; su único permiso es la lectura de `/dev/urandom` del JDK en Linux
+  (`NativePRNG$RandomIO#implNextBytes`), que piden el cliente SCRAM del driver y `UUID.randomUUID`, y que en Windows no aparece. `BlockHoundJdbcDetectionTest` demuestra que
   una llamada JDBC en un hilo no bloqueante falla con `BlockingOperationError`.
 * **Regla ArchUnit de persistencia reactiva**: `noJdbcOutsideFlyway()` está activa sin excepciones en la plantilla.
   Un servicio que convive con JDBC (`shoplab.persistence.mode=jdbc|r2dbc`, ADR-0041) mueve sus adaptadores heredados

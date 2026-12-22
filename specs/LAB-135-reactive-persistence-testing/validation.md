@@ -12,12 +12,16 @@ sobre `origin/main` `e089c4b`.
 
 ## Resultado (T015)
 
-`./mvnw -B -ntp verify` en la rama de la plantilla: **BUILD SUCCESS, 57 pruebas, 0 fallos, 0 omitidas**.
+`./mvnw -B -ntp verify` en la rama de la plantilla, en Windows: **BUILD SUCCESS, 57 pruebas, 0 fallos, 0 omitidas**.
+
+**CI en Linux** (`pipeline / verify` de [shoplab-service-template#12](https://github.com/leandroAmariles/shoplab-service-template/pull/12),
+último commit `80ee7d8`): **verde**. Las dos primeras ejecuciones fallaron y revelaron un bloqueo que Windows no
+muestra (ver «Hallazgo de BlockHound»).
 
 | Comprobación | Resultado |
 | --- | --- |
 | Pruebas | 57 (25 antes). Nuevas o migradas: `ReactivePersistenceArchitectureTest` 15, `BlockHoundJdbcDetectionTest` 3, `ReactiveAdapterReferenceIntegrationTest` 7, `ReactiveTransactionRollbackIntegrationTest` 3, `SharedContainerSurvivalIntegrationTest` 3, `R2dbcPersistenceIntegrationTest` 6 (una nueva) |
-| BlockHound | instalado por sesión; toda la suite pasa sin ninguna excepción JDBC |
+| BlockHound | instalado por sesión; toda la suite pasa sin ninguna excepción JDBC y con un único permiso no JDBC (ver más abajo) |
 | JaCoCo | "All coverage checks have been met"; cobertura de líneas de `src/main` **95,7 %**, igual que la línea base (`src/main` no cambia) |
 | Checkstyle | 0 violaciones (incluye `src/test` y los fixtures de `architecture/violations`) |
 | PMD | sin hallazgos (7.17.0, incluye `src/test`) |
@@ -45,7 +49,7 @@ pruebas de rollback fallan (la fila sigue ahí tras el fallo); se restauró y vu
 | US2-4 cancelación de un `Flux` | `releasesItsConnectionWhenAFluxIsCancelledHalfWay` (6 filas, `expectNextCount(2).thenCancel()`, 15 cancelaciones con `max-size` 10, `doOnCancel` sí y `doOnComplete` no, `r2dbc.pool.acquired` a 0 con Awaitility, consulta posterior) |
 | US2-5 rollback reactivo | `ReactiveTransactionRollbackIntegrationTest`: `rollsBackTheFirstWriteWhenAFailureComesAfterIt`, `rollsBackTheFirstWriteWhenTheSecondOneIsADuplicate` (ambas leen la primera fila dentro de la transacción antes del fallo) y `commitsEveryWriteWhenAllOfThemSucceed` |
 | US3-1 BlockHound por sesión | `BlockHoundSessionListener` registrado en `META-INF/services`; toda la suite pasa vigilada |
-| US3-2 cero excepciones JDBC y comodines | `BlockHoundJdbcDetectionTest.allowsNoBlockingCallAtAll` (`verifyNoInteractions` sobre `BlockHound.Builder`) |
+| US3-2 cero excepciones JDBC y comodines | `BlockHoundJdbcDetectionTest.allowsNoJdbcAndNoWildcard` (sobre un `BlockHound.Builder` simulado: solo se registran las llamadas declaradas, con clase y método exactos, `verifyNoMoreInteractions`, y ninguna es de `java.sql`, `javax.sql`, `org.postgresql` ni Spring JDBC ni lleva comodín) |
 | US3-3 prueba negativa | `failsAJdbcCallMadeOnANonBlockingThread` (`BlockingOperationError` en la cadena de causas) |
 | US3-4 prueba positiva | `letsAnR2dbcQueryThroughUnderBlockHound` |
 | US4-1 producción sin exclusiones | `ReactivePersistenceArchitectureTest.productionCodeHasNoJdbcAndNoTransitionalException` |
@@ -63,10 +67,24 @@ por lo que `make up` queda como estaba. **No se ejecutó `make up`**: el entorno
 en marcha y levantarlo otra vez no aporta evidencia, porque ningún archivo que lo define cambia (se comprobó con
 `make -n up` que sigue resolviendo los mismos comandos).
 
+## Hallazgo de BlockHound (solo visible en Linux)
+
+La primera CI falló: `BlockingOperationError: Blocking call! java.io.FileInputStream#readBytes`. En Linux el JDK lee
+`/dev/urandom` (`NativePRNG`) al pedir bytes seguros, y en el bucle de eventos lo piden el cliente SCRAM de
+`r2dbc-postgresql` (`ScramFunctions.nonce`, al autenticar una conexión) y `CorrelationFilter.filter` de la plantilla
+(`UUID.randomUUID()`, en cada petición). Cayeron `DatabaseCorrelationTracingTest`, `DatabaseHealthAndMetricsTest`,
+`DatabaseUnavailableReadinessTest` y `ServiceSmokeTest`. Se añadió un único permiso por clase y método exactos,
+`sun.security.provider.NativePRNG$RandomIO#implNextBytes`, con el motivo documentado en
+`TemplateBlockHoundIntegration`; sigue sin haber JDBC ni comodines. **No se cambió**
+`CorrelationFilter`: es producción y esta historia es de pruebas. Queda para quien decida si el id de correlación debe
+evitar la lectura del sistema operativo.
+
 ## Notas de la implementación respecto a las tareas
 
 - T006: toda la cadena (primer `INSERT`, `afterFirstWrite`, resto) va dentro de un único `TransactionalOperator`;
   la traducción de errores va fuera, tras el rollback. El `INSERT` con `name = null` usa `bindNull`.
+- T009 y T010: `TemplateBlockHoundIntegration` no queda vacío (permiso del JDK descrito arriba); la prueba US3-2 comprueba
+  que no hay JDBC ni comodines en lugar de `verifyNoInteractions`.
 - T005: US1-1 lee `compose.yaml` en lugar de comparar dos literales.
 - T013: se añadió el caso con `List.of()` y `List.of("DatabaseConfig")`.
 - Las observaciones sobre `retrieval` (`BlockingCalls` en `SpringAiEmbeddingAdapter`, `spring-jdbc` en
