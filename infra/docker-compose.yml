@@ -378,7 +378,7 @@ services:
   # Catalogo e inventario (LAB-113): API en /api/catalog por el gateway y servidor MCP en /mcp. El 8085 del host es para
   # depurar. Los datos se copian una vez con scripts/migrate-catalog.sh.
   catalog-service:
-    image: ${CATALOG_IMAGE:-ghcr.io/leandroamariles/catalog-service:v0.1.0}
+    image: ${CATALOG_IMAGE:-ghcr.io/leandroamariles/catalog-service:v0.2.0}
     environment:
       POSTGRES_URL: jdbc:postgresql://postgres:5432/catalog
       POSTGRES_USER: catalog
@@ -399,7 +399,7 @@ services:
   # Puerta unica de la API (LAB-107, repo shoplab-gateway): reparte /api por prefijo; documents y knowledge van a
   # retrieval-service (LAB-129), chat y assistant a chat-service (LAB-59) y eval a eval-service (LAB-130).
   gateway:
-    image: ${GATEWAY_IMAGE:-ghcr.io/leandroamariles/gateway:v0.1.0}
+    image: ${GATEWAY_IMAGE:-ghcr.io/leandroamariles/gateway:v0.2.0}
     environment:
       SHOPLAB_GATEWAY_ROUTES_CHAT_URI: ${SHOPLAB_GATEWAY_ROUTES_CHAT_URI:-http://chat-service:8080}
       SHOPLAB_GATEWAY_ROUTES_DOCUMENTS_URI: ${SHOPLAB_GATEWAY_ROUTES_DOCUMENTS_URI:-http://retrieval-service:8080}
