@@ -51,3 +51,8 @@ def test_the_gateway_bridges_both_networks():
 def test_host_override_publishes_the_ollama_port_for_dev():
     ports = _config("docker-compose.ollama-host.yml")["services"]["ollama"]["ports"]
     assert any(str(port["target"]) == "11434" and str(port["published"]) == "11434" for port in ports)
+
+
+def test_the_gateway_port_is_published_only_on_loopback():
+    ports = _config()["services"]["litellm"]["ports"]
+    assert [(str(port["target"]), port.get("host_ip")) for port in ports] == [("4000", "127.0.0.1")]

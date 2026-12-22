@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.40.0](https://github.com/leandroAmariles/shoplab-helpdesk/compare/v0.39.0...v0.40.0) (2026-12-22)
+
+
+### Features
+
+* **observability:** [LAB-65] health and LLM cost dashboards ([#259](https://github.com/leandroAmariles/shoplab-helpdesk/issues/259)) ([333cd1f](https://github.com/leandroAmariles/shoplab-helpdesk/commit/333cd1f088e8ab2dd086ca1bf22dd4ecdc27889f))
+
 ## [0.39.0](https://github.com/leandroAmariles/shoplab-helpdesk/compare/v0.38.0...v0.39.0) (2026-12-19)
 
 

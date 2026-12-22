@@ -103,6 +103,20 @@ def test_messages_are_never_logged_or_stored(config):
     assert config["general_settings"]["store_prompts_in_spend_logs"] is False
 
 
+def test_prometheus_callback_is_added_without_removing_the_request_logger(config):
+    callbacks = config["litellm_settings"]["callbacks"]
+    assert "shoplab_callbacks.shoplab_logger" in callbacks
+    assert "prometheus" in callbacks
+
+
+def test_metrics_endpoint_is_open_but_never_publishes_sensitive_labels(config):
+    settings = config["litellm_settings"]
+    assert settings["require_auth_for_metrics_endpoint"] is False
+    assert {
+        "hashed_api_key", "client_ip", "user_agent", "user", "user_email", "end_user", "api_base", "route",
+    } <= set(settings["prometheus_exclude_labels"])
+
+
 def test_unsupported_openai_params_are_dropped_not_rejected(config):
     assert config["litellm_settings"]["drop_params"] is True
 
