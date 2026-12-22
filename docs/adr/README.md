@@ -47,6 +47,7 @@ archivo Markdown que explica su contexto, lo que se decidió y sus consecuencias
 | 0039 | [Servicio de inferencia del clasificador de intención](0039-servicio-de-inferencia-de-intencion.md) | aceptado |
 | 0040 | [Servicio de reranking con cross-encoder](0040-servicio-de-reranking-cross-encoder.md) | aceptado |
 | 0041 | [Persistencia reactiva con R2DBC](0041-persistencia-reactiva-con-r2dbc.md) | aceptado |
+| 0042 | [Métricas de LiteLLM sin autenticación](0042-metricas-de-litellm-sin-autenticacion.md) | aceptado |
 
 
 La tabla se actualiza a mano en la misma PR que añade o cambia un ADR. La plantilla

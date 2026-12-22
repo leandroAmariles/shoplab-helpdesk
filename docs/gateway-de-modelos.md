@@ -42,6 +42,24 @@ Ollama **no publica puerto**: solo comparte la red `models` con el gateway, así
 Para publicarlo (depuración, mediciones o el Ollama del host que consume el clúster DEV):
 `-f infra/docker-compose.yml -f infra/docker-compose.ollama-host.yml`.
 
+## Métricas de Prometheus (LAB-65)
+
+El callback `prometheus` publica en `GET /metrics/` (con la barra final: sin ella redirige) los contadores de peticiones,
+tokens (entrada, salida y total) y gasto, el histograma de latencia, los errores y los fallbacks. Los recoge el job
+`litellm` de Prometheus y los muestran los paneles `ShopLab · LLM & Cost` (ver `docs/observabilidad.md`).
+
+| Etiqueta | Contenido |
+|---|---|
+| `requested_model` | Nombre lógico pedido (`chat`, `embeddings`, `judge`, `chat-fallback`) |
+| `api_key_alias` | Consumidor (`chat-local`, `retrieval-local`, …) |
+| `model_group`, `status_code`, `exception_status` | Grupo del despliegue y resultado |
+
+- **Sin autenticación**: `/metrics/` no pide clave ([ADR-0042](adr/0042-metricas-de-litellm-sin-autenticacion.md)).
+- **Etiquetas excluidas**: `hashed_api_key`, `client_ip`, `user_agent`, `user`, `user_email`, `end_user`, `api_base` y
+  `route` no se publican (`prometheus_exclude_labels`). Tampoco aparecen prompts, respuestas ni claves.
+- **Puerto en loopback**: compose publica `127.0.0.1:${LITELLM_PORT:-4000}:4000`. `http://localhost:4000` responde; la IP
+  de red de la máquina rechaza la conexión.
+
 ## Nombres lógicos y cambiar de modelo
 
 El backend pide solo `chat` (más `chat-cloud` si activas un proveedor) y `retrieval-service`, solo `embeddings`. El modelo real vive en el gateway:
