@@ -13,13 +13,19 @@ nombre exacto lo confirma la implementación y se actualiza aquí).
   R2DBC añade `matchIfMissing = true`.
 - Adaptadores JDBC en el subpaquete `infrastructure/out/persistence/jdbc/`; los R2DBC, en
   `infrastructure/out/persistence/r2dbc/`. El subpaquete JDBC se borra entero al retirar JDBC.
-- Dónde: `src/main/java/com/shoplab/eval/shared/config/` (propiedad) y `…/infrastructure/out/persistence/`.
+- La propiedad va en `config/` (`PersistenceProperties`, registrada en `EvalConfig`), se acepta sin distinguir mayúsculas y el modo
+  activo se escribe en el log de arranque.
+- Dónde: `src/main/java/com/shoplab/eval/config/` (propiedad) y `…/infrastructure/out/persistence/`.
 
 ## 2. `DataSource` y Flyway
 
-- En modo `r2dbc` **no existe bean `DataSource`**. Flyway migra con un `DataSource` privado construido de
-  `spring.datasource.*` que se cierra al terminar y que recibe `ModuleSchemaMigrator` sin ser bean.
-- En modo `jdbc` el servicio declara su `DataSource` de forma explícita, condicionado al modo.
+- En modo `r2dbc` **no existe bean `DataSource`**. Flyway migra con un `DataSource` privado **sin pool**
+  (`DriverManagerDataSource` de `spring.datasource.*`) que `DatabaseConfig` crea y pasa a `ModuleSchemaMigrator` sin ser bean;
+  no hay nada que cerrar y `ModuleSchemaMigrator` no cambia. El `@Bean` llama a `migrate()` dentro del método.
+- En modo `jdbc` el servicio declara su `DataSource` con pool de forma explícita, condicionado al modo, y con él `JdbcTemplate` y
+  `TransactionTemplate` (si la autoconfiguración no los crea junto a un `R2dbcTransactionManager`).
+- **Orden de aplicación**: la declaración explícita del `DataSource` va en el mismo paso que añadir las dependencias R2DBC; en
+  cuanto hay un `ConnectionFactory`, Spring Boot deja de autoconfigurarlo.
 - Los adaptadores R2DBC llevan `@DependsOn("moduleSchemaMigrator")`; ningún bean adquiere una conexión reactiva mientras se
   crea el contexto.
 - Dónde: `shared/config/DatabaseConfig.java` (transitoria: se simplifica al retirar JDBC).
@@ -31,7 +37,12 @@ nombre exacto lo confirma la implementación y se actualiza aquí).
   `validation-query`).
 - `spring.datasource.*` se conserva (JDBC y Flyway) y no cambia de nombre: `dev` y el compose alimentan las mismas variables.
 - Readiness incluye `r2dbc` en los dos modos; `r2dbc.pool.*` se publica en `/actuator/prometheus`.
-- Dependencias sin versión (BOM de Spring Boot) y fijación `scram` 3.3 mientras el driver traiga 3.2 (CVE-2026-53712).
+- Dependencias sin versión (BOM de Spring Boot), el **stack R2DBC estándar de la plantilla**: `spring-boot-starter-data-r2dbc`,
+  `r2dbc-postgresql` (`compile`), `r2dbc-pool`, `r2dbc-proxy` y `spring-boot-starter-opentelemetry`; en pruebas
+  `opentelemetry-sdk-testing`. Un servicio migrado no decide ninguna dependencia de persistencia (LAB-134, SC-003).
+- OTLP apagado: `management.otlp.metrics.export.enabled: false` y la propiedad del endpoint de trazas **sin declarar**, ni vacía.
+  Cada consulta es un span `r2dbc.query` sin valores de parámetros; el `traceId` y el `requestId` van en los logs.
+- Fijación `scram` 3.3 mientras el driver traiga 3.2 (CVE-2026-53712).
 - Dónde: `pom.xml`, `src/main/resources/application.yml`.
 
 ## 4. Tipos con el driver
@@ -67,9 +78,17 @@ Dónde: `infrastructure/out/persistence/` (componente común) y las pruebas de t
 
 - Base de LAB-135: `@ServiceConnection(type = {R2dbcConnectionDetails.class, FlywayConnectionDetails.class})` en un campo
   estático, `TestDatabaseConfiguration` que conserva el `search_path`, ningún bean `Startable` que cierre el contenedor.
+- Un servicio que migra por código (`spring.flyway.enabled: false`, como `eval`) añade a la base un `@DynamicPropertySource` que
+  fija `spring.datasource.{url,username,password}` desde `TestDatabase.instance()` mientras exista `ModuleSchemaMigrator` o el modo
+  `jdbc`: `FlywayConnectionDetails` no lo consume nadie.
+- La prueba de base apagada no hereda de la base: usa `TestDatabase.register` y rompe solo `spring.r2dbc.url`.
+- La cancelación con la transacción abierta se prueba sin azar: otra transacción inserta la misma clave sin confirmar para que la
+  sentencia espere, se cancela, se deshace la otra y se comprueba `r2dbc.pool.acquired == 0`.
 - Una batería abstracta de los puertos con una subclase por modo y una prueba cruzada (escribe uno, lee el otro).
 - `StepVerifier` con plazo (`verify(Duration)`), sin `.block()` en las cadenas probadas; sembrar y limpiar con `DatabaseClient`.
-- BlockHound sin permisos JDBC; cada permiso no JDBC nombra clase y método y su motivo.
+- BlockHound sin permisos JDBC; cada permiso no JDBC nombra clase y método y su motivo. Se añade desde el principio
+  `sun.security.provider.NativePRNG$RandomIO#implNextBytes` (lectura de `/dev/urandom` del cliente SCRAM): en Linux falla siempre,
+  en Windows nunca.
 - Pruebas de contrato HTTP y de equivalencia con las consultas documentadas: sin tocar.
 
 ## 8. Arquitectura
@@ -78,6 +97,8 @@ Dónde: `infrastructure/out/persistence/` (componente común) y las pruebas de t
   `noJdbcOutsideFlyway(List.of("..persistence.jdbc..", "..blocking.."), List.of("DatabaseConfig"))`. Al retirar JDBC:
   `noJdbcOutsideFlyway()` sin parámetros.
 - `BlockingCalls` solo se usa desde el paquete JDBC.
+- Los fixtures de la regla van en un paquete que no importen las pruebas de arquitectura anteriores del servicio (en `eval`,
+  `architecture/persistence/violations`), y `Schedulers` se prohíbe también en `..persistence.r2dbc..`.
 
 ## 9. Entornos y release
 

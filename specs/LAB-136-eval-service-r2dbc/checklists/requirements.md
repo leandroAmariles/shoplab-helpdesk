@@ -35,3 +35,4 @@
   `TransactionalOperator`, `BlockingCalls`, ArchUnit y `shoplab.persistence.mode`. Omitirlos dejaría los requisitos sin forma de verificación.
 - El criterio de paginación se resolvió con el coordinador (opción A: `LIMIT` en SQL, sin `offset` ni cursor; ver `Clarifications`).
 - Los puntos marcados **A comprobar** en `research.md` son hipótesis que la implementación fija con una prueba; no bloquean la spec.
+- Tras la revisión cruzada, el coordinador decidió unificar al alza: `eval-service` lleva `r2dbc-proxy` y `spring-boot-starter-opentelemetry` con OTLP apagado, como la plantilla y LAB-138 (ver `Clarifications`).
