@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.40.1](https://github.com/leandroAmariles/shoplab-helpdesk/compare/v0.40.0...v0.40.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **compose:** [LAB-65] align chat-service with dev (v0.6.0) ([#261](https://github.com/leandroAmariles/shoplab-helpdesk/issues/261)) ([760ea61](https://github.com/leandroAmariles/shoplab-helpdesk/commit/760ea619171f0ab42fc176038d2f30027ae0c810))
+
 ## [0.40.0](https://github.com/leandroAmariles/shoplab-helpdesk/compare/v0.39.0...v0.40.0) (2026-12-22)
 
 
