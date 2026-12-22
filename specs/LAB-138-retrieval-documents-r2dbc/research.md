@@ -293,10 +293,10 @@ de `org.postgresql:r2dbc-postgresql:1.1.3.RELEASE` y `org.springframework.boot:s
   - Producción (BOM 4.1.2, sin `<version>`): `spring-boot-starter-data-r2dbc`, `org.postgresql:r2dbc-postgresql`
     (alcance `compile`), `io.r2dbc:r2dbc-pool`, `io.r2dbc:r2dbc-proxy` y `spring-boot-starter-opentelemetry`
     (`management.otlp.metrics.export.enabled: false`; sin declarar endpoint OTLP).
-  - **Motivo frente a `eval-service` (LAB-136)**: `eval-service` no añade `r2dbc-proxy` ni OTel; `retrieval-service` sí
-    los mantiene por ser un servicio con escritura por lotes y búsqueda con cancelación que necesitará desenvolver proxy
-    y pool para `PostgresqlConnection.cancelRequest()` (ver `specs/LAB-134-r2dbc-service-template/research.md`), evitando
-    introducir el proxy más tarde en LAB-139.
+  - **Motivo (decidido por el coordinador)**: la plantilla fija el stack R2DBC estándar (LAB-134 SC-003) para que migrar
+    un servicio no exija decidir nada (unificado al alza en todos los servicios, incluido `eval-service` en LAB-136);
+    `retrieval-service` además lo necesita para desenvolver proxy y pool en `PostgresqlConnection.cancelRequest()`
+    (LAB-139, ver `specs/LAB-134-r2dbc-service-template/research.md`), evitando introducir el proxy más tarde.
   - Fijación de seguridad (desviación LAB-134): `com.ongres.scram:scram-client` y `scram-common` en `3.3`
     (`CVE-2026-53712`).
   - Pruebas (BOM 4.1.2, ámbito `test`): `spring-boot-testcontainers`, `testcontainers-r2dbc` e

@@ -20,8 +20,9 @@ con `Vector.of(float[])` (`FORMAT_BINARY`) y `bindNull` en nulos, respetando los
 `<= 200` catálogo) y midiendo `saveEmbeddings` completo frente a JDBC (CI `<= 1,25×`, evidencia local estricta `<=` con
 `>= 7` iteraciones y plan B escalado al coordinador); `R2dbcIndexingLockAdapter` usa el reloj de PostgreSQL y libera en
 parada ordenada mediante `SmartLifecycle` sin `.block()`; `SyncCatalogUseCase` usa `Flux.expand` sobre `SyncProgress`
-con renovación por lote de 64 embeddings; y `retrieval-service` incluye `r2dbc-proxy` + `spring-boot-starter-opentelemetry`
-(OTLP apagado) por requerir `cancelRequest()` en LAB-139. `shoplab-infra` fija `SHOPLAB_PERSISTENCE_MODE=jdbc` en `dev`
+con renovación por lote de 64 embeddings; y `retrieval-service` adopta el stack R2DBC estándar de la plantilla (`r2dbc-proxy`
++ `spring-boot-starter-opentelemetry` con OTLP apagado, LAB-134 SC-003), necesario además para desenvolver proxy y pool
+en `cancelRequest()` (LAB-139). `shoplab-infra` fija `SHOPLAB_PERSISTENCE_MODE=jdbc` en `dev`
 antes de la release (ADR-0041; `make up` seguirá en `jdbc` hasta LAB-142) y `shoplab-helpdesk` añade `R2DBC_URL` junto
 con la nueva `RETRIEVAL_IMAGE` en el mismo commit para verificar en local con `make up-all` (Ollama y `bge-m3`). Todas
 las decisiones verificadas están en [research.md](research.md).
