@@ -135,6 +135,7 @@ y los JAR de Spring Boot 4.1.2 (`spring-boot-r2dbc`, `spring-boot-flyway`, `spri
   - Los adaptadores JDBC actuales viven en `..infrastructure.out.persistence` (el mismo paquete donde entrarán los
     adaptadores R2DBC): excluir `..infrastructure.out.persistence..` entero escondería regresiones JDBC dentro de los
     adaptadores R2DBC nuevos.
+  - `shoplab-retrieval-service` añade dos casos que no cubre solo el patrón `..jdbc..`: `BlockingCalls` se usa desde `SpringAiEmbeddingAdapter` (un adaptador de embeddings, no de persistencia) y `spring-jdbc` desde `ChunkFilterSql`. Es un asunto de LAB-139: ese servicio decide allí si los aísla en `..jdbc..`/`..blocking..` o los retira antes de activar `noJdbcOutsideFlyway()`; LAB-135 no los toca.
 - **Decisión confirmada por el coordinador y alineada con los servicios reales**:
   - `ReactivePersistenceArchitectureRules` compone dos comprobaciones (`CompositeArchRule`, ambas con
     `.allowEmptyShould(true)` para que evaluar conjuntos vacíos tras filtrar exclusiones no falle con
