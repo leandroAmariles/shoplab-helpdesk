@@ -18,9 +18,10 @@ Esperado: `verify` en verde (pruebas, BlockHound, ArchUnit, Checkstyle, PMD y Ja
 ## 2. Los dos modos del servicio
 
 ```bash
-SHOPLAB_PERSISTENCE_MODE=jdbc  java -jar target/shoplab-eval-service-*.jar   # adaptadores JDBC y DataSource
-                               java -jar target/shoplab-eval-service-*.jar   # r2dbc: sin DataSource
-SHOPLAB_PERSISTENCE_MODE=otro  java -jar target/shoplab-eval-service-*.jar   # no arranca y nombra la propiedad
+JAR=$(ls target/shoplab-eval-service-*.jar | grep -v stubs | head -1)    # sin el *-stubs.jar de Spring Cloud Contract
+SHOPLAB_PERSISTENCE_MODE=jdbc  java -jar "$JAR"   # adaptadores JDBC y DataSource
+                               java -jar "$JAR"   # r2dbc: sin DataSource
+SHOPLAB_PERSISTENCE_MODE=otro  java -jar "$JAR"   # no arranca y nombra la propiedad
 curl -s localhost:8080/actuator/health/readiness
 curl -s localhost:8080/actuator/prometheus | grep r2dbc_pool
 ```
@@ -34,12 +35,14 @@ kustomize build apps/eval-service/overlays/dev | grep -E "SHOPLAB_PERSISTENCE_MO
 
 Esperado: `SHOPLAB_PERSISTENCE_MODE=jdbc`, `R2DBC_URL` y `POSTGRES_URL` sin cambios.
 
-## 4. Entorno local
+## 4. Entornos
 
 ```bash
 cd shoplab-helpdesk
-make up
-docker compose -f infra/docker-compose.yml logs eval-service | grep -i "persistence"
+make up        # clúster de dev (k3s): comprobación de entorno
+make up-all    # sistema completo con Docker Compose (LAB-110)
+docker compose -f infra/docker-compose.yml logs eval-service | grep -i "persistence mode"
 ```
 
-Esperado: todos los servicios sanos y `eval-service` en modo `r2dbc`. Abrir `/admin-eval`: lista y detalle de ejecuciones.
+Esperado: con `make up` todos los servicios sanos y `eval-service` en `jdbc`; con `make up-all`, todos sanos y `eval-service` en
+`r2dbc` (línea de arranque `Persistence mode: r2dbc`). Abrir `/admin-eval`: lista y detalle de ejecuciones.
