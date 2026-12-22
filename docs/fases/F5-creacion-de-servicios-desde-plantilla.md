@@ -112,11 +112,49 @@ GITHUB_TOKEN=... docker build --secret id=github_token,env=GITHUB_TOKEN .
 Este comando verifica automáticamente:
 1. **Compilación y Tests Unitarios**: Suite reactiva con JUnit 5, Mockito y StepVerifier.
 2. **Integración con Testcontainers**: Ejecución de migraciones Flyway contra PostgreSQL 16 real en contenedor desechable.
+   Las pruebas heredan de `ReactivePersistenceIntegrationTestBase` (ver [Pruebas de persistencia reactiva](#pruebas-de-persistencia-reactiva)).
 3. **Puerta de Cobertura JaCoCo (≥80 %)**: Verifica que la cobertura de líneas alcance o supere el 80 %.
 4. **Pruebas de Arquitectura Hexagonal con ArchUnit**:
    * Comprueba que la capa `domain` no importe dependencias de Spring, Reactor ni JPA.
    * Comprueba que no existan dependencias hacia `com.shoplab.helpdesk..` (aislamiento del monolito).
    * Comprueba que los controladores deleguen en puertos y no construyan `ResponseEntity` de error directo.
+   * Comprueba con `ReactivePersistenceArchitectureRules.noJdbcOutsideFlyway()` que el código de producción no use
+     `java.sql`, `javax.sql`, Spring JDBC (`JdbcTemplate`, `JdbcClient`) ni `BlockingCalls`, salvo la configuración de
+     Flyway.
+5. **BlockHound**: toda la suite corre vigilada y sin excepciones JDBC.
+
+### Pruebas de persistencia reactiva
+
+La plantilla entrega (LAB-135) la base de pruebas que adoptan los servicios al migrar a R2DBC. Se copia como código
+fuente (principio 4): no hay una librería Maven compartida.
+
+* **`ReactivePersistenceIntegrationTestBase`**: clase base abstracta (`@SpringBootTest`) con un único PostgreSQL
+  `pgvector/pgvector:0.8.7-pg16` por JVM, el mismo de `compose.yaml` e `infra/docker-compose.yml`. Lo declara un campo
+  estático `@ServiceConnection(type = {R2dbcConnectionDetails.class, FlywayConnectionDetails.class})`: R2DBC y Flyway
+  reciben la conexión y no existe ningún `DataSource` para la aplicación. El contenedor **no** es un bean, porque Spring
+  Boot detiene todo bean `Startable` al destruir un contexto, también con `destroyMethod = ""`.
+  `TestDatabaseConfiguration` conserva `spring.r2dbc.properties` (el `search_path` `<esquema>,public`), que
+  `@ServiceConnection` descarta. Las pruebas que sobrescriben las URL (base vacía o caída) no la heredan y usan
+  `TestDatabase.register`.
+* **`StepVerifier` y errores por `SQLState`**: cada adaptador R2DBC prueba éxito, vacío, error traducido y cancelación
+  de un `Flux` (con `r2dbc.pool.acquired` de vuelta a 0). Solo la clave duplicada (`DuplicateKeyException` o `SQLState`
+  `23505`) es `BusinessException`; el resto (p. ej. `NOT NULL`, `23502`, o SQL técnico) es `TechnicalException`.
+  `DatabaseClient.bind` lanza con `null`: se usa `bindNull`.
+* **Rollback reactivo**: `TransactionalOperator` en una escritura múltiple. La prueba confirma que la primera escritura
+  ocurrió dentro de la transacción antes del fallo y que una consulta posterior no encuentra nada; también prueba el
+  commit.
+* **BlockHound sin excepciones JDBC**: `BlockHoundSessionListener` lo instala una vez por sesión y
+  `TemplateBlockHoundIntegration` no permite JDBC ni comodines; su único permiso es la lectura de `/dev/urandom` del JDK en Linux
+  (`NativePRNG$RandomIO#implNextBytes`), que piden el cliente SCRAM del driver y `UUID.randomUUID`, y que en Windows no aparece. `BlockHoundJdbcDetectionTest` demuestra que
+  una llamada JDBC en un hilo no bloqueante falla con `BlockingOperationError`.
+* **Regla ArchUnit de persistencia reactiva**: `noJdbcOutsideFlyway()` está activa sin excepciones en la plantilla.
+  Un servicio que convive con JDBC (`shoplab.persistence.mode=jdbc|r2dbc`, ADR-0041) mueve sus adaptadores heredados
+  a un subpaquete `..persistence.jdbc..` y usa
+  `noJdbcOutsideFlyway(List.of("..jdbc..", "..blocking.."), List.of("DatabaseConfig"))`, de modo que los adaptadores
+  R2DBC de `..persistence..` siguen vigilados; al retirar JDBC cambia a `noJdbcOutsideFlyway()`.
+* **`scram` 3.3**: `r2dbc-postgresql` 1.1.3 trae `scram-client` y `scram-common` 3.2 (CVE-2026-53712). Un servicio que
+  añada `r2dbc-postgresql` los fija a 3.3 como la plantilla (LAB-134) hasta que el driver o el BOM de Spring Boot
+  los traigan.
 
 ### Levantar el servicio en local
 

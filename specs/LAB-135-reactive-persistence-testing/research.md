@@ -121,6 +121,16 @@ y los JAR de Spring Boot 4.1.2 (`spring-boot-r2dbc`, `spring-boot-flyway`, `spri
   permiso JDBC. Una prueba unitaria comprueba sobre un `BlockHound.Builder` simulado que `applyTo` no registra ningún
   permiso (cero JDBC y cero comodines). Si en el futuro apareciera un bloqueo puntual ajeno a JDBC de infraestructura,
   solo se permite nombrando clase y método exactos con justificación documentada.
+- **Hallazgo de la implementación (CI en Linux)**: la premisa «`TemplateBlockHoundIntegration` queda vacío» no se
+  sostiene en Linux. En Windows la suite pasaba entera, pero la CI falló con `BlockingOperationError: Blocking call!
+  java.io.FileInputStream#readBytes`: el JDK lee `/dev/urandom` (`NativePRNG`) cuando alguien pide bytes seguros en un hilo
+  del bucle de eventos, y lo hacen (1) el cliente SCRAM de `r2dbc-postgresql` al autenticar una conexión nueva
+  (`ScramFunctions.nonce`) y (2) `CorrelationFilter.filter` de la propia plantilla con `UUID.randomUUID()` en cada petición.
+  Se resolvió como prevé esta misma decisión (permiso no JDBC, por clase y método exactos, documentado): un único permiso,
+  `sun.security.provider.NativePRNG$RandomIO#implNextBytes`, que es la lectura del JDK y no cubre a ningún llamante
+  concreto. Sigue sin haber permisos JDBC ni comodines, y `BlockHoundJdbcDetectionTest` lo comprueba. Se descartó cambiar
+  `CorrelationFilter` (`src/main`) en esta historia; queda como observación para quien decida si el identificador de
+  correlación necesita un generador sin lectura del sistema operativo.
 - **Prueba negativa**: `BlockHoundJdbcDetectionTest` ejecuta una llamada JDBC real (`DriverManager.getConnection(...)`
   contra `TestDatabase.instance()`) dentro de `Mono.fromCallable(...).subscribeOn(Schedulers.parallel())` y verifica con
   `StepVerifier` (`verify(Duration.ofSeconds(10))`) que falla con `BlockingOperationError` en la cadena de causas.
@@ -135,6 +145,7 @@ y los JAR de Spring Boot 4.1.2 (`spring-boot-r2dbc`, `spring-boot-flyway`, `spri
   - Los adaptadores JDBC actuales viven en `..infrastructure.out.persistence` (el mismo paquete donde entrarán los
     adaptadores R2DBC): excluir `..infrastructure.out.persistence..` entero escondería regresiones JDBC dentro de los
     adaptadores R2DBC nuevos.
+  - `shoplab-retrieval-service` añade dos casos que no cubre solo el patrón `..jdbc..`: `BlockingCalls` se usa desde `SpringAiEmbeddingAdapter` (un adaptador de embeddings, no de persistencia) y `spring-jdbc` desde `ChunkFilterSql`. Es un asunto de LAB-139: ese servicio decide allí si los aísla en `..jdbc..`/`..blocking..` o los retira antes de activar `noJdbcOutsideFlyway()`; LAB-135 no los toca.
 - **Decisión confirmada por el coordinador y alineada con los servicios reales**:
   - `ReactivePersistenceArchitectureRules` compone dos comprobaciones (`CompositeArchRule`, ambas con
     `.allowEmptyShould(true)` para que evaluar conjuntos vacíos tras filtrar exclusiones no falle con
