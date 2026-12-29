@@ -5,7 +5,7 @@ Evidencia por criterio de aceptación. Lo que **no** está verificado figura en 
 | Repositorio | PR | Estado |
 |---|---|---|
 | `shoplab-infra` | #74 `chore(retrieval): [LAB-138] pin retrieval-service to jdbc mode in dev before r2dbc release` | abierto |
-| `shoplab-retrieval-service` | #33 `feat(persistence): [LAB-138] migrate document, chunk, lock and catalog sync adapters to r2dbc` | borrador (decisión de la sección 3) |
+| `shoplab-retrieval-service` | #33 `feat(persistence): [LAB-138] migrate document, chunk, lock and catalog sync adapters to r2dbc` | borrador hasta que el coordinador lo indique |
 | `shoplab-helpdesk` | este PR | **borrador, no fusionable** hasta que se publique la release de retrieval-service y el compose suba `RETRIEVAL_IMAGE` en el mismo commit (sección 8) |
 
 Orden de fusión: **infra → retrieval-service (y su PR de release de release-please) → helpdesk**.
@@ -14,11 +14,11 @@ Orden de fusión: **infra → retrieval-service (y su PR de release de release-p
 
 | | Antes (`main`, T002) | Después (rama, T024) |
 |---|---|---|
-| `./mvnw -B -ntp verify` | BUILD SUCCESS | BUILD SUCCESS (`clean verify`, 2 min 14 s) |
-| Pruebas | 508 | **579**, 0 fallos, 0 omitidas (incluye los 16 contratos generados `RetrievalTest`) |
-| Cobertura de líneas (JaCoCo) | 94,74 % | **93,64 %** (umbral 80 %) |
-| Cobertura de ramas | — | 79,86 % |
+| `./mvnw -B -ntp verify` | BUILD SUCCESS | BUILD SUCCESS (`clean verify`, 3 min 05 s) |
+| Pruebas | 508 | **587**, 0 fallos, 0 omitidas (incluye los 16 contratos generados `RetrievalTest` y la comparación de 500 chunks) |
+| Cobertura de líneas (JaCoCo) | 94,74 % | **93,71 %** (umbral 80 %) |
 | Checkstyle / PMD | sin violaciones | sin violaciones |
+| Qodana (CI, `--fail-threshold 0`) | verde | verde (primer run rojo por 5 enlaces de Javadoc a tipos de librería; ahora `{@code}`) |
 | `ArchitectureTests` (ArchUnit) | 4 pruebas | 6 pruebas (nuevas: nada fuera de `..persistence.jdbc..` usa JDBC; nada fuera de él depende de ese paquete) |
 | BlockHound | 2 permisos, 4 pruebas | 3 permisos exactos (se añade `NativePRNG$RandomIO#implNextBytes`, SCRAM en Linux), ninguno JDBC ni comodín; 6 pruebas |
 
@@ -37,7 +37,7 @@ el máximo teórico son ~208 conexiones, por debajo de `MAX_CONNECTIONS = 600` d
 |---|---|
 | Subida, listado y base de conocimiento sin JDBC (US1) | `R2dbcKnowledgeBaseAdapterIntegrationTests` (7), `R2dbcDocumentCatalogAdapterIntegrationTests` (5), `DocumentUploadIntegrationTests`, contratos |
 | Nulos `jsonb` con `bindNull`, lotes ≤ 500 | `R2dbcKnowledgeBaseAdapterIntegrationTests` (documento de 620 chunks) |
-| ADR-0017: guardado atómico por documento (`FOR UPDATE` + `updated_at` + rollback) | `R2dbcEmbeddingStoreAdapterIntegrationTests` (18): versión cambiada, fila inexistente → rollback, carrera con `FOR UPDATE`, vectores bit a bit en 620 chunks |
+| ADR-0017: guardado atómico por documento (`FOR UPDATE` + `updated_at` + rollback) | `R2dbcEmbeddingStoreAdapterIntegrationTests` (20): versión cambiada, fila inexistente → rollback, carrera con `FOR UPDATE`, vectores bit a bit en 500 (un sublote) y 620 chunks (dos sublotes, con rollback si falla el segundo), un chunk repetido (`rowsUpdated` menor que el sublote) y la reingesta descarta (`updated_at` distinto) |
 | Vectores nulos o de 1 023 dimensiones | misma clase: `EMBEDDING_DIMENSION_MISMATCH` antes de abrir la transacción |
 | No retener conexiones mientras el consumidor espera al modelo | misma clase: con el consumidor en pausa `pool.acquired == 0` (`R2dbcDemand.onDemand`; sin él quedaba 1 conexión ociosa) |
 | Flyway termina antes de que exista el pool | `FlywayBeforePoolIntegrationTests`: base vacía sin la extensión `vector`, escritura y lectura de `Vector` |
@@ -51,32 +51,47 @@ el máximo teórico son ~208 conexiones, por debajo de `MAX_CONNECTIONS = 600` d
 | BlockHound sin permisos JDBC | `BlockHoundDetectionTests` (6): JDBC real en `Schedulers.parallel()` lanza `BlockingOperationError`; `R2dbcNotBlockingTests`: R2DBC en el mismo hilo no |
 | Observabilidad | `R2dbcObservabilityAndCorrelationIntegrationTests` (4): span `query` de `r2dbc-proxy` dentro de la traza de la petición, con `SELECT CAST($1 AS text)` y **sin valores de parámetros**; una sola cabecera `traceparent` hacia `catalog-service` más `X-Request-Id`; `requestId` en el MDC tras operadores R2DBC; 40 peticiones concurrentes sin mezclar `requestId` |
 
-## 3. Comparación estricta de 500 chunks — **criterio no cumplido con `Statement.add()`**
+## 3. Comparación estricta de 500 chunks — decisión del usuario (29-12-2026): `UPDATE ... FROM unnest`
 
-Criterio de la spec: `saveEmbeddings` completo de 500 chunks × 1 024 dimensiones, ≥ 7 iteraciones, `mediana R2DBC <= mediana JDBC`.
-Medido en local (mismo documento y base, alternando JDBC y R2DBC, 2 calentamientos), medianas en ms:
+Criterio original de Jira: escribir los vectores con `Statement.add()`/`bind` por fila. Medido, no cumplía el objetivo de
+rendimiento (500 chunks × 1 024 dimensiones, ≥ 7 iteraciones, `mediana R2DBC <= mediana JDBC`). **Por decisión del usuario
+del 29-12-2026 el criterio literal se sustituye por «igual o menos tiempo que JDBC»** y `saveEmbeddings` escribe cada
+sublote (≤ 500) con una sola sentencia
+`UPDATE retrieval.chunk c SET embedding = v.embedding, embedding_model = $3 FROM unnest($1::uuid[], $2::vector[]) AS v(id, embedding) WHERE c.id = v.id`
+(`UUID[]` y `Vector[]` binarios), comprobando `rowsUpdated == tamaño del sublote`. La nota en Jira la pone el coordinador.
+
+Medianas en ms, mismo documento y base, alternando adaptadores, 2 calentamientos:
 
 | Variante | Corrida 1 | Corrida 2 | Corrida 3 | Razón vs JDBC |
 |---|---|---|---|---|
 | JDBC (`batchUpdate`) | 503 (7 m.) | 418 (9 m.) | 426 (9 m.) | 1,00 |
-| R2DBC, `Statement.add()` ×500 — **diseño de la spec** | 792 | 746 | 694 | **≈ 1,6–1,8** |
-| R2DBC, `UPDATE … FROM unnest($1::uuid[], $2::vector[])` con `Vector[]` (experimento) | 321 (pool de la app + proxy) | 323 | — | **≈ 0,76** |
+| R2DBC `Statement.add()` ×500 (diseño original, descartado) | 792 | 746 | 694 | ≈ 1,6–1,8 |
+| R2DBC `unnest` con `Vector[]` (experimento previo a adoptarlo) | 321 | 323 | — | ≈ 0,76 |
 
-Primera medición con 5 muestras: R2DBC 1 195 ms vs JDBC 624 ms (1,92×).
+Con la implementación adoptada, la prueba `BatchVectorWriteComparisonIntegrationTests` (7 muestras tras 2 calentamientos),
+ejecutada con la máquina más cargada (por eso JDBC sale más lento que arriba):
 
-Causas baratas descartadas (todas medidas, ninguna cambia el resultado): proxy de observación (pool sin proxy: 722 / 710 ms),
-tamaño de lote (100 vs 500: 694–781 ms), binario vs texto (`CAST($1 AS vector)`: 747–834 ms), `add()` vs una ejecución por
-fila (725–807 ms). El coste es de sentencias individuales del driver; solo el envío en bloque con `unnest` lo supera.
+| Ejecución | Mediana R2DBC (ms) | Mediana JDBC (ms) | Razón |
+|---|---|---|---|
+| 1 | 368 | 768 | 0,48 |
+| 2 | 406 | 860 | 0,47 |
+| 3 | 302 | 736 | 0,41 |
+| `clean verify` completo | 276 | 623 | 0,44 |
+| CI (runner de GitHub, run 52571779312) | 419 | 512 | 0,82 |
 
-Consecuencias de cada salida (decisión del equipo, no tomada aquí):
+Cumple la condición estricta local (`<= 1,0×`) con un margen amplio y, por eso, la prueba **corre en CI** con tolerancia
+`1,25×` (7 muestras): en 5 ejecuciones el peor caso fue 0,82× (el runner compartido de CI, con el JDBC más rápido que en local). Tras el último turno de la comparación se vacían los
+vectores y se deja que R2DBC los escriba de nuevo antes de comprobar los 500 bit a bit (con un número impar de muestras
+el último escritor sería JDBC).
 
-- **Aceptar la diferencia**: sin cambios de código; hay que relajar el criterio de la spec/Jira (hoy pide `Statement.bind`/`add()` por fila y mediana ≤ JDBC).
-- **Plan B (`unnest`)**: `R2dbcEmbeddingStoreAdapter.saveEmbeddings` pasa de `Statement.add()` ×500 a una sola sentencia por lote con
-  `Vector[]`; debe comprobar que `rowsUpdated == tamaño del lote` para conservar la atomicidad de ADR-0017; el criterio literal de la spec cambia.
+Causas baratas descartadas antes de decidir (todas medidas, ninguna cambió el resultado con `add()`): proxy de observación
+(pool sin proxy 722 / 710 ms), tamaño de lote (100 frente a 500: 694–781 ms), binario frente a texto (747–834 ms) y
+`add()` frente a una ejecución por fila (725–807 ms).
 
-`BatchVectorWriteComparisonIntegrationTests` está en el PR pero **solo corre a demanda**
-(`./mvnw test -Dtest=BatchVectorWriteComparisonIntegrationTests -Dretrieval.benchmark=true -Dretrieval.benchmark.samples=7`);
-su tolerancia en CI sería 1,25× y **no se ha relajado**.
+Pruebas de la escritura de vectores (`R2dbcEmbeddingStoreAdapterIntegrationTests`): 500 vectores bit a bit en un sublote;
+620 chunks bit a bit en dos sublotes; chunk desaparecido en el segundo sublote → rollback de todo el documento; chunk
+repetido (`rowsUpdated` menor que el sublote) → rollback y `false`; reingesta (`updated_at` distinto) → `false` sin
+escribir; dimensión inválida → `EMBEDDING_DIMENSION_MISMATCH` antes de abrir la transacción.
 
 ## 4. Frontera con LAB-139
 
@@ -105,9 +120,8 @@ No se tocaron `shoplab-contracts`, `frontend/` ni migraciones Flyway. No hay end
 
 - [ ] **T025/SC-006**: `make up-all` con Ollama y `bge-m3` en modo `r2dbc` (subir, indexar y listar documentos en la pantalla LAB-25). **No comprobado**: se hará con la imagen real tras la release; hoy el compose conserva `RETRIEVAL_IMAGE` en `v0.5.1`, que ignora `R2DBC_URL`.
 - [ ] Imagen publicada: el `RETRIEVAL_IMAGE` del compose solo puede apuntar a un tag existente, que aparece al fusionar #33 y su PR de release.
-- [ ] CI de GitHub Actions sobre los tres PR.
+- [ ] CI de GitHub Actions sobre los tres PR (retrieval #33 y infra #74 en verde; helpdesk #269 a revisar tras este commit).
 - [ ] `readiness` de `dev` y fijación de `jdbc` aplicada en el clúster (`shoplab-infra#74`).
-- [ ] Decisión sobre la comparación de 500 chunks (sección 3).
 - [ ] Incidente de pruebas: una prueba de contexto real del arriendo se conectó por error a `localhost:5432/retrieval` del PostgreSQL local del usuario
   (3 ejecuciones; Flyway sin migraciones nuevas, posible indexado de arranque y una fila temporal `r2lock-closing-test` liberada al cerrar). Corregido: la prueba
   pasa ahora la URL del contenedor por argumentos de línea de comandos y comprueba `current_database()`. No se inspeccionó esa base después.
