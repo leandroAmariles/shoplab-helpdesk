@@ -115,10 +115,12 @@ def deployment(mode):
     return image or "unknown", persistence or "unknown"
 
 
-def models(prometheus):
+def models(prometheus, window_seconds):
+    """Models that served requests during the run, so a fallback shows up and older traffic does not."""
     found = {"chat": set(), "embeddings": set()}
     try:
-        for series in query(prometheus, "group by (model, requested_model) (litellm_spend_metric_total)"):
+        used = f"sum by (model, requested_model) (increase(litellm_spend_metric_total[{int(window_seconds)}s])) > 0"
+        for series in query(prometheus, used):
             requested = series["metric"].get("requested_model", "")
             kind = "embeddings" if requested == "embeddings" else "chat" if requested.startswith("chat") else None
             if kind:
@@ -266,7 +268,7 @@ def build_summary(run_dir):
     overall = False if False in passes or reason else None if None in passes else True
 
     prometheus = env["PROMETHEUS_URL"]
-    chat_model, embed_model = models(prometheus)
+    chat_model, embed_model = models(prometheus, duration_s + 2 * int(env["PROM_SCRAPE_WAIT_SECONDS"]) + 60)
     image, persistence = deployment(mode)
     duration = {
         "smoke": "5 turns",

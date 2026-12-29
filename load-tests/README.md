@@ -45,6 +45,7 @@ archivo a `results/reference/<AAAA-MM-DD>-<perfil>/`.
 1. Valida el destino y, en `multi-turn`, genera los UUID y comprueba que puede limpiar.
 2. Comprueba que `gateway`, `chat-service` y `litellm` están `UP` en Prometheus (`cluster`) o que responde
    `/actuator/health` (`compose`) y hace un turno de calentamiento que debe traer fuentes, tokens y `done`.
+   Si el calentamiento falla (por ejemplo, un `504` con el modelo sin cargar), repite pasado un minuto.
 3. Lee el gasto de las claves `chat-*`, ejecuta k6, vuelve a leerlo y escribe el informe.
 
 k6 solo corta la prueba por dos motivos: un `429` de presupuesto (`SLHD_CHAT_00007`) o demasiados errores (25 % tras
