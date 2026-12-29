@@ -156,6 +156,32 @@ fuente (principio 4): no hay una librería Maven compartida.
   añada `r2dbc-postgresql` los fija a 3.3 como la plantilla (LAB-134) hasta que el driver o el BOM de Spring Boot
   los traigan.
 
+### Migrar un servicio existente a R2DBC
+
+Un servicio que ya existe (con `JdbcTemplate`) pasa a R2DBC siguiendo el patrón que fijó `shoplab-eval-service` (LAB-136,
+ADR-0041). El contrato completo, con los archivos de cada punto, está en
+[`specs/LAB-136-eval-service-r2dbc/contracts/migration-pattern.md`](../../specs/LAB-136-eval-service-r2dbc/contracts/migration-pattern.md).
+Los servicios que lo repiten son `catalog-service` (LAB-137), `chat-service` (LAB-139) y `retrieval-service` (LAB-140).
+
+1. **Un modo por propiedad.** `shoplab.persistence.mode=jdbc|r2dbc`, `r2dbc` por defecto; cada adaptador se elige con
+   `@ConditionalOnProperty` y los JDBC viven en `infrastructure/out/persistence/jdbc/` para borrarlos enteros más tarde. Un valor
+   inválido impide arrancar y nombra la propiedad (`config/PersistenceProperties`, `EvalConfig#persistenceModeValidator`).
+2. **`DataSource` y Flyway.** Al añadir las dependencias R2DBC, Spring Boot deja de crear el `DataSource`: se declara explícito para el
+   modo `jdbc` (`JdbcPersistenceConfig`) en el mismo paso. Flyway migra en código con una conexión sin pool
+   (`shared/config/DatabaseConfig`) y los adaptadores llevan `@DependsOn("moduleSchemaMigrator")`.
+3. **Mismo stack que la plantilla.** `starter-data-r2dbc`, `r2dbc-postgresql` (`compile`), `r2dbc-pool`, `r2dbc-proxy` y
+   `starter-opentelemetry`, con OTLP apagado y `scram` en 3.3.
+4. **Tipos del driver.** `jsonb` como `String` con `CAST($n AS jsonb)`, `text[]` como `String[]`, nulos con `bindNull`, `count(*)` como
+   `Long`. La conversión que no usa tipos JDBC va en un componente común (`EvalRowConverter`).
+5. **Transacciones y errores.** Un `TransactionalOperator` alrededor de toda la escritura, `concatMap` donde el orden se ve, y la
+   traducción de errores fuera de la transacción, por el nombre de la restricción (`R2dbcEvalRunStoreAdapter`).
+6. **Pruebas.** La base de LAB-135, una batería de los puertos por modo más una prueba cruzada, cancelación sin azar, ArchUnit
+   (`noJdbcOutsideFlyway` con las exclusiones transitorias) y BlockHound sin permisos de JDBC.
+7. **Entornos.** `shoplab-infra` fija `SHOPLAB_PERSISTENCE_MODE=jdbc` en `dev` **antes** de la release; el compose local añade
+   `R2DBC_URL` y ejercita `r2dbc`. Activar `r2dbc` en `dev` es un commit aparte y volver atrás es poner `jdbc`.
+
+Orden de fusión: primero `shoplab-infra`, luego el servicio con su PR de release, y al final `shoplab-helpdesk`.
+
 ### Levantar el servicio en local
 
 La plantilla trae su `compose.yaml`, con PostgreSQL (pgvector) y el servicio:

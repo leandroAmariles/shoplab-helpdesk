@@ -2,8 +2,8 @@
 
 Lo fija `shoplab-eval-service` (la primera migración real) y lo reutilizan LAB-137 (`catalog-service`), LAB-139
 (`chat-service`) y LAB-140 (`retrieval-service`). Parte de ADR-0041, de la plantilla (LAB-134) y de la base de pruebas
-(LAB-135). Cada punto dice **qué se fija** y **dónde está** en `eval-service` (rutas desde `shoplab-eval-service/`; el
-nombre exacto lo confirma la implementación y se actualiza aquí).
+(LAB-135). Cada punto dice **qué se fija** y **dónde está** en `eval-service` (rutas desde `shoplab-eval-service/`, las que dejó la
+implementación de LAB-136, PR eval-service #26).
 
 ## 1. Modo de persistencia
 
@@ -15,7 +15,11 @@ nombre exacto lo confirma la implementación y se actualiza aquí).
   `infrastructure/out/persistence/r2dbc/`. El subpaquete JDBC se borra entero al retirar JDBC.
 - La propiedad va en `config/` (`PersistenceProperties`, registrada en `EvalConfig`), se acepta sin distinguir mayúsculas y el modo
   activo se escribe en el log de arranque.
-- Dónde: `src/main/java/com/shoplab/eval/config/` (propiedad) y `…/infrastructure/out/persistence/`.
+- Un valor inválido se rechaza **antes de crear ningún bean** con un `BeanFactoryPostProcessor` estático que enlaza la propiedad
+  (`EvalConfig#persistenceModeValidator`); si se deja a la propiedad sola, el arranque falla antes en un caso de uso sin adaptador y
+  el mensaje no nombra la propiedad (se vio ejecutando el jar).
+- Dónde: `src/main/java/com/shoplab/eval/config/{PersistenceProperties,EvalConfig}.java` y
+  `…/infrastructure/out/persistence/{jdbc,r2dbc}/`; prueba con la aplicación real: `persistence/PersistenceModeStartupTests`.
 
 ## 2. `DataSource` y Flyway
 
@@ -28,7 +32,10 @@ nombre exacto lo confirma la implementación y se actualiza aquí).
   cuanto hay un `ConnectionFactory`, Spring Boot deja de autoconfigurarlo.
 - Los adaptadores R2DBC llevan `@DependsOn("moduleSchemaMigrator")`; ningún bean adquiere una conexión reactiva mientras se
   crea el contexto.
-- Dónde: `shared/config/DatabaseConfig.java` (transitoria: se simplifica al retirar JDBC).
+- Dónde: `shared/config/DatabaseConfig.java` (transitoria: se simplifica al retirar JDBC) y
+  `infrastructure/out/persistence/jdbc/JdbcPersistenceConfig.java` (el `DataSource` con pool del modo `jdbc`). Pruebas:
+  `persistence/PersistenceModeR2dbcTests` (sin `DataSource` ni adaptadores JDBC) y `persistence/FlywayBeforePoolTests`
+  (`r2dbc.pool.allocated` es 0 al terminar el arranque).
 
 ## 3. Configuración
 
@@ -41,22 +48,26 @@ nombre exacto lo confirma la implementación y se actualiza aquí).
   `r2dbc-postgresql` (`compile`), `r2dbc-pool`, `r2dbc-proxy` y `spring-boot-starter-opentelemetry`; en pruebas
   `opentelemetry-sdk-testing`. Un servicio migrado no decide ninguna dependencia de persistencia (LAB-134, SC-003).
 - OTLP apagado: `management.otlp.metrics.export.enabled: false` y la propiedad del endpoint de trazas **sin declarar**, ni vacía.
-  Cada consulta es un span `r2dbc.query` sin valores de parámetros; el `traceId` y el `requestId` van en los logs.
+  Cada consulta es un span de cliente llamado `query` (el SQL va en el atributo `r2dbc.query[0]`) sin valores de parámetros, hijo del
+  span de la petición; el `traceId` y el `requestId` van en los logs.
 - Fijación `scram` 3.3 mientras el driver traiga 3.2 (CVE-2026-53712).
-- Dónde: `pom.xml`, `src/main/resources/application.yml`.
+- Dónde: `pom.xml`, `src/main/resources/application.yml`. Pruebas: `observability/R2dbcQueryTracingTests`,
+  `persistence/PersistenceHealthAndMetricsTests` (y su variante `JdbcMode`), `persistence/DatabaseUnavailableReadinessTests`.
 
 ## 4. Tipos con el driver
 
 | Tipo | Escribir | Leer |
 | --- | --- | --- |
-| `jsonb` | `String` con `::jsonb` (o `Json.of`) | `col::text` y la conversión de hoy |
+| `jsonb` | `String` con `CAST($n AS jsonb)` (o `Json.of`) | `col::text` y la conversión de hoy |
 | `timestamptz` | `OffsetDateTime` en UTC | `OffsetDateTime` → `Instant` |
 | `numeric` | — | `BigDecimal` |
 | `text[]` | `String[]` | `String[]`; nulo → lista vacía |
 | nulo | `bindNull(n, Tipo.class)` (un ayudante), nunca `bind(n, null)` | `Boolean`/`String` nulos sin `wasNull` |
 
 La conversión de filas y de `jsonb` que no usa tipos JDBC va en un componente fuera del paquete JDBC.
-Dónde: `infrastructure/out/persistence/` (componente común) y las pruebas de tipos en los dos sentidos.
+Dónde: `infrastructure/out/persistence/EvalRowConverter.java` (componente común, estático) y `persistence/R2dbcTypesTests` más
+`infrastructure/out/persistence/EvalRowConverterTests` (los dos sentidos). Con `IN (:ids)` una `List<Long>` se expande; `count(*)` llega
+como `Long`.
 
 ## 5. Transacciones
 
@@ -65,6 +76,8 @@ Dónde: `infrastructure/out/persistence/` (componente común) y las pruebas de t
 - La traducción de errores va **fuera** de la transacción, para que el rollback ocurra antes de traducir.
 - Escribir por lotes no está probado (LAB-138): se inserta fila a fila.
 - Cancelar la suscripción deshace la transacción y devuelve la conexión al pool (prueba con `r2dbc.pool.acquired == 0`).
+- Dónde: `infrastructure/out/persistence/r2dbc/R2dbcEvalRunStoreAdapter.java`; prueba
+  `…/r2dbc/R2dbcEvalRunStoreAdapterFailureTests`.
 
 ## 6. Errores
 
@@ -72,6 +85,7 @@ Dónde: `infrastructure/out/persistence/` (componente común) y las pruebas de t
 - `DuplicateKeyException` por la restricción que corresponde → conflicto tipado; otra `DataIntegrityViolationException`
   → entrada inválida; el resto de `DataAccessException`, `TransactionException` y `R2dbcException` sin traducir (por ejemplo
   el timeout del pool) → indisponible.
+- La restricción se lee de `PostgresqlException#getErrorDetails().getConstraintName()` (`r2dbc-postgresql` va en `compile` por eso).
 - Ningún error repite datos de negocio. Los errores salen por el `GlobalExceptionHandler`, nunca como `ResponseEntity`.
 
 ## 7. Pruebas
@@ -90,6 +104,9 @@ Dónde: `infrastructure/out/persistence/` (componente común) y las pruebas de t
   `sun.security.provider.NativePRNG$RandomIO#implNextBytes` (lectura de `/dev/urandom` del cliente SCRAM): en Linux falla siempre,
   en Windows nunca.
 - Pruebas de contrato HTTP y de equivalencia con las consultas documentadas: sin tocar.
+- Dónde: `support/{TestDatabase,TestDatabaseConfiguration,ReactivePersistenceIntegrationTestBase,SqlFixtures}`; batería
+  `infrastructure/out/persistence/EvalPersistencePortContractTests` con `JdbcModePortContractTests`, `R2dbcModePortContractTests` y
+  `CrossModeTests`. `SqlFixtures` es un `DatabaseClient` bloqueante solo para sembrar y comprobar en las pruebas.
 
 ## 8. Arquitectura
 
@@ -97,6 +114,9 @@ Dónde: `infrastructure/out/persistence/` (componente común) y las pruebas de t
   `noJdbcOutsideFlyway(List.of("..persistence.jdbc..", "..blocking.."), List.of("DatabaseConfig"))`. Al retirar JDBC:
   `noJdbcOutsideFlyway()` sin parámetros.
 - `BlockingCalls` solo se usa desde el paquete JDBC.
+- Dónde: `architecture/persistence/{ReactivePersistenceArchitectureRules,ReactivePersistenceArchitectureTests}` y
+  `architecture/ReactiveArchitectureRules` (regla A1 ampliada a `..persistence.r2dbc..`); BlockHound en
+  `blockhound/{HelpdeskBlockHoundIntegration,BlockHoundPersistenceTests}`.
 - Los fixtures de la regla van en un paquete que no importen las pruebas de arquitectura anteriores del servicio (en `eval`,
   `architecture/persistence/violations`), y `Schedulers` se prohíbe también en `..persistence.r2dbc..`.
 
