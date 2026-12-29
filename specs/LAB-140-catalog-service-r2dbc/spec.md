@@ -157,7 +157,8 @@ en local.
 - **FR-008**: Flyway DEBE migrar por JDBC antes de que el pool reactivo abra conexiones. En modo `r2dbc` no existe ningún
   `DataSource` de la aplicación. No hay migraciones nuevas.
 - **FR-009**: Dependencias, configuración, salud, métricas y observación de consultas DEBEN seguir el punto 3 del patrón,
-  incluidos `scram` 3.3 (CVE-2026-53712) y la exportación OTLP apagada.
+  incluidos `scram` 3.3 (CVE-2026-53712) y la exportación OTLP apagada. Los logs DEBEN llevar `requestId` y `traceId`
+  también en los hilos del driver, y las métricas HTTP de LAB-65 NO cambian.
 - **FR-010**: Los errores de acceso a datos DEBEN salir como hoy (`SLHD_CATALOG_00003`), sin SQL, parámetros ni
   credenciales, desde el `GlobalExceptionHandler` en REST y como resultado de herramienta en MCP.
 - **FR-011**: Las pruebas DEBEN cubrir los puertos en los dos modos con los mismos casos, la demanda y la cancelación, y

@@ -8,7 +8,8 @@ Los dos puertos del catálogo pasan a `Mono`/`Flux`, se añaden sus adaptadores 
 elegidos con `shoplab.persistence.mode`, siguiendo el
 [patrón de LAB-136](../LAB-136-eval-service-r2dbc/contracts/migration-pattern.md). Lo propio del catálogo: el cambio de
 firmas hasta los controladores y MCP ([research](research.md) D-1, D-2), la paginación con demanda (D-3), un servicio que
-migra con la autoconfiguración de Flyway (D-4) y que aún no tiene base de pruebas, BlockHound ni reglas reactivas (D-7).
+migra con la autoconfiguración de Flyway (D-4), que aún no tiene base de pruebas, BlockHound ni reglas reactivas
+(D-7, D-8) y cuyo `requestId` no llegaría a los hilos del driver (D-9).
 
 ## Technical Context
 
@@ -63,7 +64,9 @@ shoplab-catalog-service/
 ├── src/main/resources/application.yml
 ├── src/main/java/com/shoplab/catalog/
 │   ├── api/, mcp/, application/, domain/        # firmas reactivas
-│   ├── config/                                  # PersistenceProperties
+│   ├── config/                                  # PersistenceProperties, PersistenceConfig
+│   ├── shared/config/ReactorContextConfig.java
+│   ├── shared/filter/CorrelationFilter.java     # requestId por el contexto de Reactor
 │   ├── shared/infrastructure/out/blocking/      # BlockingCalls (solo lo usa jdbc)
 │   └── infrastructure/persistence/
 │       ├── (SQL y filtro comunes)
