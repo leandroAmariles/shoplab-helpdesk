@@ -216,9 +216,13 @@ services:
   # Base de conocimiento en su propio servicio (LAB-129): el gateway le envia /api/documents y /api/knowledge, y el
   # chat-service la consulta aqui. El 8082 del host es solo para depurar.
   retrieval-service:
-    image: ${RETRIEVAL_IMAGE:-ghcr.io/leandroamariles/retrieval-service:v0.5.1}
+    image: ${RETRIEVAL_IMAGE:-ghcr.io/leandroamariles/retrieval-service:v0.6.0}
     environment:
       POSTGRES_URL: jdbc:postgresql://postgres:5432/retrieval
+      # Escritura y arriendo por R2DBC (LAB-138). La v0.5.1 ignoraba R2DBC_URL: la imagen y estas variables van juntas.
+      # SHOPLAB_RETRIEVAL_PERSISTENCE_MODE=jdbc vuelve a JDBC.
+      R2DBC_URL: r2dbc:postgresql://postgres:5432/retrieval
+      SHOPLAB_PERSISTENCE_MODE: ${SHOPLAB_RETRIEVAL_PERSISTENCE_MODE:-r2dbc}
       POSTGRES_USER: retrieval
       POSTGRES_PASSWORD: ${RETRIEVAL_DB_PASSWORD:-change-me-local-only}
       SPRING_AI_OPENAI_BASE_URL: http://litellm:4000/v1
@@ -335,9 +339,11 @@ services:
 
   # Historial de ejecuciones de evaluacion y admin-eval en su propio servicio (LAB-130). El 8084 del host es para depurar.
   eval-service:
-    image: ${EVAL_IMAGE:-ghcr.io/leandroamariles/eval-service:v0.1.1}
+    image: ${EVAL_IMAGE:-ghcr.io/leandroamariles/eval-service:v0.2.0}
     environment:
       POSTGRES_URL: jdbc:postgresql://postgres:5432/eval
+      # El historial se lee y se guarda con R2DBC (LAB-136); POSTGRES_URL solo lo usa Flyway (y el modo jdbc de vuelta atras).
+      R2DBC_URL: r2dbc:postgresql://postgres:5432/eval
       POSTGRES_USER: eval
       POSTGRES_PASSWORD: ${EVAL_DB_PASSWORD:-change-me-local-only}
       SHOPLAB_CHAT_SETTINGS_CLIENT_BASE_URL: http://chat-service:8080
