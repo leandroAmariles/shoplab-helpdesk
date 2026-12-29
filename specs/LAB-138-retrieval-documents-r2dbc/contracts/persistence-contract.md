@@ -45,8 +45,10 @@ retirar `BlockingCalls` al terminar la convivencia.
      `R2dbcDocumentCatalogAdapter.listDocuments` materializa filas con `collectList()` antes de emitir el `Flux`,
      evitando retener conexiones del pool durante llamadas lentas al modelo o consumidores HTTP lentos.
 3. **Lotes, nulos y pgvector**:
-   - Lotes escritos con `Connection.createStatement(sql)` + `Statement.bind(...)` + `Statement.add()` (llamando a `add()`
-     entre filas `i > 0`, nunca tras la última) mediante `DatabaseClient.inConnection` / `inConnectionMany`.
+   - Chunks de conocimiento y de producto: lotes escritos con `Connection.createStatement(sql)` + `Statement.bind(...)` +
+     `Statement.add()` (llamando a `add()` entre filas `i > 0`, nunca tras la última) mediante `DatabaseClient.inConnection`
+     / `inConnectionMany`. Vectores de `saveEmbeddings`: una sola sentencia `UPDATE ... FROM unnest($1::uuid[], $2::vector[])`
+     por sublote (`UUID[]` y `Vector[]` binarios) con comprobación `rowsUpdated == tamaño del sublote`.
    - Tamaño máximo de sublote: `500` para chunks de conocimiento (inserción y actualización de vectores), `200` para
      chunks de producto.
    - En `R2dbcKnowledgeBaseAdapter`, `topic`, `docType` (`type`) y `chunk.section()` se enlazan con
@@ -55,9 +57,10 @@ retirar `BlockingCalls` al terminar la convivencia.
      evitando ambigüedad con `real[]`); dimensión validada (`1024`) antes de abrir transacción
      (`TechnicalException(EMBEDDING_DIMENSION_MISMATCH)`).
    - Rendimiento de lote de 500 chunks (`saveEmbeddings` completo frente a `new JdbcEmbeddingStoreAdapter(jdbcTemplate, transactionTemplate)`):
-     CI exige `mediana R2DBC <= 1,25 × mediana JDBC` (`>= 5` muestras tras calentar) y `validation.md` registra la
-     evidencia local estricta `mediana R2DBC <= mediana JDBC` (`>= 7` iteraciones). Si R2DBC pierde en local, parar y
-     consultar al coordinador (candidato `unnest`, nunca decidido unilateralmente).
+     CI exige `mediana R2DBC <= 1,25 × mediana JDBC` (`>= 5` muestras tras calentar; la prueba usa 7) y `validation.md`
+     registra la evidencia local estricta `mediana R2DBC <= mediana JDBC` (`>= 7` iteraciones). Con `Statement.add()` por
+     fila R2DBC medía ≈ 1,7× JDBC; por decisión del usuario del 29-12-2026 los vectores se escriben con `unnest`
+     (≈ 0,4–0,5× JDBC) y el criterio de Jira pasa de «`Statement.add()`/`bind` por fila» a «igual o menos tiempo que JDBC».
 4. **Traducción de errores**: todo `DataAccessException`, `R2dbcException` o `TransactionException` se traduce a
    `TechnicalException(ResponseCodeEnum.DATABASE_UNAVAILABLE, cause)`; nunca se importa ni devuelve `ResponseEntity`.
 5. **Contrapresión del catálogo (`SyncCatalogUseCase`)**:
@@ -74,7 +77,7 @@ retirar `BlockingCalls` al terminar la convivencia.
 | `spring.r2dbc.properties.schema` | `retrieval,public` | heredado | heredado |
 | `spring.r2dbc.pool.*` | `initial-size: 2`, `max-size: 10`, `max-idle-time: 10m`, `max-acquire-time: 5s`, `validation-query: SELECT 1` | heredado / ajustable por env | heredado |
 | `management.endpoint.health.group.readiness.include` | `readinessState,r2dbc,db` (convivencia) | heredado (`r2dbc` también debe conectar en `dev` en modo `jdbc`) | heredado |
-| `management.otlp.metrics.export.enabled` | `false` (trazas OTLP sin endpoint -> apagadas) | heredado | heredado |
+| `management.otlp.metrics.export.enabled` | `false` (métricas OTLP apagadas; las trazas solo se exportan si se configura un endpoint OTLP, que ningún entorno define) | heredado | heredado |
 
 **Cableado de `DatabaseConfig`**: lleva su propio `@EnableConfigurationProperties(DataSourceProperties.class)` e inyecta
 `ObjectProvider<JdbcConnectionDetails>` para arrancar en producción sin `DataSourceAutoConfiguration` (que se desactiva
@@ -90,6 +93,6 @@ al existir `ConnectionFactory`).
      (pasa a `noJdbcOutsideFlyway()` sin argumentos únicamente tras LAB-139 y la retirada del modo `jdbc`).
   2. Regla propia: ninguna clase fuera de `..infrastructure.out.persistence.jdbc..` puede depender de
      `..infrastructure.out.persistence.jdbc..`.
-- **Observabilidad y correlación**: spans `r2dbc.query` verificados con `InMemorySpanExporter`, una única cabecera
+- **Observabilidad y correlación**: spans `query` de `r2dbc-proxy` verificados con `InMemorySpanExporter`, una única cabecera
   `traceparent` hacia `catalog-service` (sin duplicación con el filtro manual) y `requestId` presente en el MDC tras
   operaciones R2DBC.
