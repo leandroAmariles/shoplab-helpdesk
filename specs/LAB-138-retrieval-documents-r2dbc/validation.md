@@ -118,12 +118,28 @@ No se tocaron `shoplab-contracts`, `frontend/` ni migraciones Flyway. No hay end
 
 ## 8. No verificado / pendiente
 
-- [ ] **T025/SC-006**: `make up-all` con Ollama y `bge-m3` en modo `r2dbc` (subir, indexar y listar documentos en la pantalla LAB-25), ahora con la imagen real `v0.6.0`. **No comprobado**: lo ejecutará el usuario o con su permiso.
+- [x] **T025/SC-006**: `make up-all` en modo `r2dbc` con la imagen `v0.7.0` (ver «Entornos», abajo).
 - [x] Imagen publicada: `retrieval-service` `v0.6.0` (release-please #34, 2026-12-29); el compose la usa por defecto.
 - [x] `compose-images` (compara el compose con las versiones que `shoplab-infra` declara para `dev`): en verde con `retrieval-service` `v0.6.0` (dev ya lo despliega, `shoplab-infra` `4c4252c`) y `eval-service` `v0.2.0`. Las líneas de `eval-service` (imagen `v0.2.0` y `R2DBC_URL` de `eval`) son idénticas a las de helpdesk#268 (LAB-136) y se repiten aquí para romper la dependencia circular: #268 espera a retrieval `v0.6.0` y este PR a eval `v0.2.0`.
 - [x] CI de GitHub Actions: retrieval #33 (verify + Qodana) e infra #74 en verde; helpdesk #269 con `compose-images` incluido.
-- [ ] `readiness` de `dev` con `r2dbc` y fijación de `jdbc` aplicada en el clúster (`shoplab-infra#74` ya fusionado; falta comprobarlo desplegado).
+- [x] `readiness` de `dev` con `r2dbc` y modo `jdbc` aplicado en el clúster (2026-12-29: `v0.7.0`, `Persistence mode: jdbc`, `UP`).
 - [x] Incidente de pruebas (corregido, no inspeccionado): una prueba de contexto real del arriendo se conectó por error a `localhost:5432/retrieval` del PostgreSQL local del usuario
   (3 ejecuciones; Flyway sin migraciones nuevas, posible indexado de arranque y una fila temporal `r2lock-closing-test` liberada al cerrar). La prueba pasa ahora la URL del
   contenedor por argumentos de línea de comandos, comprueba el puerto mapeado, el `jdbcUrl` real y `current_database()`. Esa base no se inspeccionó después: conviene que el usuario
   compruebe `retrieval.flyway_schema_history`, `retrieval.document` (`indexed_at` reciente) e `retrieval.indexing_lock`.
+
+## Entornos (T025/SC-006)
+
+Verificación única de los cuatro servicios el 2026-12-29, autorizada por el usuario, con el compose de `origin/main`
+(`7abf2be`) y `shoplab-infra` `0819abe`: `make up-all` sobre el PostgreSQL y el Ollama (`bge-m3`, GPU) locales y, después,
+`make up OPTIONAL_COMPONENTS=grafana`. Entre ambos se usó `docker stop`, no `make down`: no se borró ningún contenedor ni
+volumen.
+
+| Comprobación | Resultado |
+|---|---|
+| `retrieval-service:v0.7.0` | sano, `Persistence mode: r2dbc`, readiness `UP` (el grupo incluye `r2dbc`), `r2dbc_pool_*` publicadas |
+| `POST /api/documents` (Markdown de prueba) | 201 `PENDING` y después `INDEXED` con `bge-m3` a través de LiteLLM |
+| `GET /api/documents` y pantalla `/documentos` | el documento aparece como «Indexado», 1 fragmento |
+| Limpieza | documento de prueba borrado; `document` y `chunk` vuelven a 26 y 33 094 |
+
+`scripts/verify-retrieval-migration.sh` informa diferencias porque compara con la base del monolito (sin el catálogo).
