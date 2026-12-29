@@ -1,0 +1,97 @@
+{
+  "schemaVersion": "1.0",
+  "runId": "20261229-181028-multi-turn",
+  "timestampUtc": "2026-12-29T18:17:48Z",
+  "profile": "multi-turn",
+  "target": {
+    "mode": "cluster",
+    "baseUrl": "http://shoplab.localtest.me:8080",
+    "prometheusUrl": "http://localhost:9090"
+  },
+  "environment": {
+    "hostCpu": "AMD Ryzen 9 9900X 12-Core Processor",
+    "hostRamGb": 31.1,
+    "gpu": "NVIDIA GeForce RTX 5070, 12227 MiB",
+    "dockerCpus": 24,
+    "dockerMemGb": 15.2,
+    "chatModel": "llama3.2:3b",
+    "embedModel": "bge-m3",
+    "persistenceMode": "jdbc",
+    "chatServiceImage": "ghcr.io/leandroamariles/chat-service:v0.6.0",
+    "k6Image": "grafana/k6:1.1.0"
+  },
+  "loadConfig": {
+    "maxVus": 2,
+    "duration": "5m",
+    "turnsPerConversation": 3,
+    "stateless": false,
+    "cleanupApplied": true,
+    "promScrapeWaitSeconds": 65
+  },
+  "metrics": {
+    "turnsTotal": 198,
+    "turnsCompleted": 198,
+    "conversationsTotal": 66,
+    "throughputTurnsPerMin": 39.14,
+    "ttftMs": {
+      "p50": 256.69813250000004,
+      "p95": 811.9606228499998,
+      "p99": 1617.2513378200001,
+      "max": 2140.69958
+    },
+    "turnDurationMs": {
+      "p50": 611.697414,
+      "p95": 1669.503405199999,
+      "p99": 2200.99386708,
+      "max": 2653.348677
+    },
+    "errorRate": 0,
+    "sseMidstreamErrors": 0,
+    "budgetExceededErrors": 0,
+    "noContextTurns": 0,
+    "cost": {
+      "source": "prometheus:litellm_spend_metric_total{api_key_alias=~\"chat-.*\"}",
+      "valid": true,
+      "warning": null,
+      "initialSeriesAbsent": false,
+      "includesConcurrentChatTraffic": true,
+      "scrapeWaitSeconds": 65,
+      "spendBeforeUsd": 0.1234077000000001,
+      "spendAfterUsd": 0.16120950000000012,
+      "runTotalUsd": 0.03780180000000001,
+      "perTurnUsd": 0.00019091818181818187,
+      "perConversationUsd": 0.0005727545454545457,
+      "referenceTurnsPerConversation": 3,
+      "tokensDelta": {
+        "input": 199800,
+        "output": 13053,
+        "total": 212853
+      }
+    }
+  },
+  "sloEvaluation": {
+    "ttft_p95": {
+      "target": "<= 4000 ms",
+      "actual": 811.9606228499998,
+      "pass": true
+    },
+    "turn_latency_p95": {
+      "target": "<= 20000 ms",
+      "actual": 1669.503405199999,
+      "pass": true
+    },
+    "error_rate": {
+      "target": "<= 0.02",
+      "actual": 0,
+      "pass": true
+    },
+    "cost_per_conversation": {
+      "target": "<= 0.005 USD",
+      "actual": 0.0005727545454545457,
+      "pass": true
+    },
+    "overallPass": true,
+    "aborted": false,
+    "abortReason": null
+  }
+}
