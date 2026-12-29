@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.40.1](https://github.com/leandroAmariles/shoplab-helpdesk/compare/v0.40.0...v0.40.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **compose:** [LAB-65] align chat-service with dev (v0.6.0) ([#261](https://github.com/leandroAmariles/shoplab-helpdesk/issues/261)) ([760ea61](https://github.com/leandroAmariles/shoplab-helpdesk/commit/760ea619171f0ab42fc176038d2f30027ae0c810))
+* **deps:** [LAB-76] upgrade pypdf to 7.4.2 (CVE-2026-150312) ([#267](https://github.com/leandroAmariles/shoplab-helpdesk/issues/267)) ([afa20fd](https://github.com/leandroAmariles/shoplab-helpdesk/commit/afa20fde8f0ae949b363d96904e1737c9e331e79))
+
 ## [0.40.0](https://github.com/leandroAmariles/shoplab-helpdesk/compare/v0.39.0...v0.40.0) (2026-12-22)
 
 
