@@ -96,7 +96,7 @@
       "id": 2,
       "type": "stat",
       "title": "TTFT p95 actual (5m)",
-      "description": "SLO: <= 4 s. Turnos con contexto que llaman al modelo. Umbral inicial A comprobar: se calibra según el hardware local (ver docs/capacidad-chat.md).",
+      "description": "SLO: <= 4 s. Turnos con contexto que llaman al modelo. El umbral depende del hardware; medición y calibración en docs/capacidad-chat.md.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -161,7 +161,7 @@
       "id": 3,
       "type": "stat",
       "title": "Latencia p95 por turno (5m)",
-      "description": "SLO: <= 20 s. Turnos completados. El histograma de Micrometer no pasa de 30 s. Umbral inicial A comprobar: se calibra según el hardware local (ver docs/capacidad-chat.md).",
+      "description": "SLO: <= 20 s. Turnos completados. El histograma de Micrometer no pasa de 30 s. El umbral depende del hardware; medición y calibración en docs/capacidad-chat.md.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -349,7 +349,7 @@
       "id": 6,
       "type": "timeseries",
       "title": "TTFT p50 y p95 vs SLO",
-      "description": "Línea roja: SLO p95 de 4 s. Umbral inicial A comprobar: se calibra según el hardware local (ver docs/capacidad-chat.md).",
+      "description": "Línea roja: SLO p95 de 4 s. El umbral depende del hardware; medición y calibración en docs/capacidad-chat.md.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -422,7 +422,7 @@
       "id": 7,
       "type": "timeseries",
       "title": "Latencia por turno p50 y p95 vs SLO",
-      "description": "Línea roja: SLO p95 de 20 s. Umbral inicial A comprobar: se calibra según el hardware local (ver docs/capacidad-chat.md).",
+      "description": "Línea roja: SLO p95 de 20 s. El umbral depende del hardware; medición y calibración en docs/capacidad-chat.md.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
