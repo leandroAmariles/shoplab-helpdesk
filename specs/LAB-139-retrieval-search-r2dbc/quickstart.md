@@ -42,38 +42,53 @@ resuelven `3.3`.
 
 ## 2. Comparación de métricas de recuperación LAB-28 (`recall@k`, `MRR`) en local
 
-En `shoplab-helpdesk` (con la imagen de la release de LAB-139 en `infra/docker-compose.yml`, Ollama y `bge-m3` y los 24
-documentos de `data/kb` en estado `INDEXED`):
+En `shoplab-helpdesk` (con Ollama + `bge-m3` y los 24 documentos de `data/kb` en estado `INDEXED`, **sin reindexar entre
+pasadas**):
+
+1. **Pasada baseline previa a LAB-139** (mide también el cambio de cliente de embeddings `SpringAiEmbeddingAdapter` →
+   `WebClientEmbeddingAdapter`): levantar con la imagen anterior (`RETRIEVAL_IMAGE=...` previa a LAB-139, modo `jdbc`) y
+   correr los cuatro comandos de abajo en `shoplab-eval` con prefijo `results/lab139-baseline-*`.
+2. **Pasada JDBC con la release de LAB-139**:
 
 ```bash
-# 1) Levantar en modo JDBC sobre el volumen indexado
 SHOPLAB_RETRIEVAL_PERSISTENCE_MODE=jdbc make up-all
 ```
 
-En `shoplab-eval`:
+En `shoplab-eval` (`--kb ../shoplab-helpdesk/data/kb` es obligatorio porque `shoplab-eval` está en su propio repo):
 
 ```bash
-uv run python -m shoplab_eval retrieval --base-url http://localhost:8082 --k 1,3,5 --depth 50 --search-mode vector --golden golden.jsonl --out results/lab139-jdbc-vector --no-save
-uv run python -m shoplab_eval retrieval --base-url http://localhost:8082 --k 1,3,5 --depth 50 --search-mode hybrid --golden golden.jsonl --out results/lab139-jdbc-hybrid --no-save
+uv run python -m shoplab_eval retrieval --base-url http://localhost:8082 --kb ../shoplab-helpdesk/data/kb --k 1,3,5 --depth 50 --search-mode vector --golden golden.jsonl --out results/lab139-jdbc-vector --no-save
+uv run python -m shoplab_eval retrieval --base-url http://localhost:8082 --kb ../shoplab-helpdesk/data/kb --k 1,3,5 --depth 50 --search-mode hybrid --golden golden.jsonl --out results/lab139-jdbc-hybrid --no-save
+uv run python -m shoplab_eval retrieval --base-url http://localhost:8082 --kb ../shoplab-helpdesk/data/kb --k 1,3,5 --depth 50 --search-mode vector --golden golden-lexical.jsonl --focused --out results/lab139-jdbc-lex-vector --no-save
+uv run python -m shoplab_eval retrieval --base-url http://localhost:8082 --kb ../shoplab-helpdesk/data/kb --k 1,3,5 --depth 50 --search-mode hybrid --golden golden-lexical.jsonl --focused --out results/lab139-jdbc-lex-hybrid --no-save
 ```
 
-En `shoplab-helpdesk` (misma base, sin reindexar):
+Comprobar que no hubo búsquedas híbridas degradadas (`retrieval_search_hybrid_degraded_total` ausente o `0`):
 
 ```bash
-# 2) Conmutar retrieval-service a R2DBC (valor por defecto)
+curl -fsS http://localhost:8082/actuator/prometheus | grep retrieval_search_hybrid_degraded_total || true
+```
+
+3. **Pasada R2DBC con la release de LAB-139** (misma base, sin reindexar):
+
+```bash
 SHOPLAB_RETRIEVAL_PERSISTENCE_MODE=r2dbc make up-all
 ```
 
 En `shoplab-eval`:
 
 ```bash
-uv run python -m shoplab_eval retrieval --base-url http://localhost:8082 --k 1,3,5 --depth 50 --search-mode vector --golden golden.jsonl --out results/lab139-r2dbc-vector --no-save
-uv run python -m shoplab_eval retrieval --base-url http://localhost:8082 --k 1,3,5 --depth 50 --search-mode hybrid --golden golden.jsonl --out results/lab139-r2dbc-hybrid --no-save
+uv run python -m shoplab_eval retrieval --base-url http://localhost:8082 --kb ../shoplab-helpdesk/data/kb --k 1,3,5 --depth 50 --search-mode vector --golden golden.jsonl --out results/lab139-r2dbc-vector --no-save
+uv run python -m shoplab_eval retrieval --base-url http://localhost:8082 --kb ../shoplab-helpdesk/data/kb --k 1,3,5 --depth 50 --search-mode hybrid --golden golden.jsonl --out results/lab139-r2dbc-hybrid --no-save
+uv run python -m shoplab_eval retrieval --base-url http://localhost:8082 --kb ../shoplab-helpdesk/data/kb --k 1,3,5 --depth 50 --search-mode vector --golden golden-lexical.jsonl --focused --out results/lab139-r2dbc-lex-vector --no-save
+uv run python -m shoplab_eval retrieval --base-url http://localhost:8082 --kb ../shoplab-helpdesk/data/kb --k 1,3,5 --depth 50 --search-mode hybrid --golden golden-lexical.jsonl --focused --out results/lab139-r2dbc-lex-hybrid --no-save
+curl -fsS http://localhost:8082/actuator/prometheus | grep retrieval_search_hybrid_degraded_total || true
 ```
 
-Esperado: `recall@1`, `recall@3`, `recall@5`, `hit@k` y `MRR` en `r2dbc` iguales o superiores a `jdbc` en ambos modos
-(`delta >= 0.0000`). Registrar comandos, fechas y tablas en `specs/LAB-139-retrieval-search-r2dbc/validation.md` en el
-mismo PR.
+Comparar `retrieval-summary.csv` y comprobar el `diff` de `retrieval-detail.csv` entre pasadas (`shoplab-eval compare`
+solo admite `quality`). Esperado: `recall@1`, `recall@3`, `recall@5`, `hit@k` y `MRR` en `r2dbc` iguales o superiores a
+`jdbc` y al baseline en los cuatro conjuntos (`delta >= 0.0000`) con `0` búsquedas degradadas. Registrar comandos,
+fechas, diff y tablas en `specs/LAB-139-retrieval-search-r2dbc/validation.md` en el mismo PR.
 
 ## 3. Entornos locales (`make up-all` y `make up`)
 

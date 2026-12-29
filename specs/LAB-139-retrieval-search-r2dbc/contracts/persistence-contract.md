@@ -17,11 +17,17 @@ la migración a R2DBC de `shoplab-retrieval-service`. **No cambia ningún contra
 
 | Puerto | Operaciones | Implementación `mode=r2dbc` (defecto) | Implementación `mode=jdbc` (vuelta atrás 1 release) | Transacción + `SET LOCAL` (`r2dbc`) | Al cancelar (`r2dbc`) |
 | --- | --- | --- | --- | --- | --- |
-| `KnowledgeVectorSearchPort` | `search(query, model, limit)`, `search(query, model, limit, filters)` | `R2dbcKnowledgeVectorSearchAdapter` (`..persistence`) | `JdbcKnowledgeVectorSearchAdapter` (`..persistence.jdbc`, condicional `jdbc`) | Sí: `hnsw.iterative_scan=relaxed_order`, `hnsw.ef_search=<cfg>`, `statement_timeout=<branchTimeout>` | `Wrapped.unwrap()` → `PostgresqlConnection.cancelRequest()` → cierre físico → cierre envoltorio (pool invalida) |
-| `KnowledgeVectorSearchPort` | `hasChunksFromOtherModels(model)` | `R2dbcKnowledgeVectorSearchAdapter` | `JdbcKnowledgeVectorSearchAdapter` | No (lectura puntual) | Se abandona |
-| `ProductVectorSearchPort` | `searchProducts(query, model, limit)`, `searchProducts(query, model, limit, filters)` | `R2dbcProductVectorSearchAdapter` (`..persistence`) | `JdbcProductVectorSearchAdapter` (`..persistence.jdbc`, condicional `jdbc`) | Sí: `hnsw.iterative_scan=relaxed_order`, `hnsw.ef_search=<cfg>`, `statement_timeout=<branchTimeout>` | `Wrapped.unwrap()` → `cancelRequest()` → cierre físico → invalidación en pool |
-| `LexicalSearchPort` | `searchKnowledge(...)`, `searchProducts(...)` | `R2dbcLexicalSearchAdapter` (`..persistence`) | `JdbcLexicalSearchAdapter` (`..persistence.jdbc`, condicional `jdbc`) | Sí: `statement_timeout=<branchTimeout>` | `Wrapped.unwrap()` → `cancelRequest()` → cierre físico → invalidación en pool |
-| `EmbeddingPort` | `embed(texts, purpose)`, `modelName()` | `WebClientEmbeddingAdapter` (`..out.embedding`, activo en ambos modos) | El mismo `WebClientEmbeddingAdapter` (no depende de JDBC ni `BlockingCalls`) | N/A (HTTP `WebClient`) | Cancela la petición HTTP en vuelo |
+| `KnowledgeVectorSearchPort` | `search(query, model, limit)`, `search(query, model, limit, filters)` | `R2dbcKnowledgeVectorSearchAdapter` (`..persistence`) | `JdbcKnowledgeVectorSearchAdapter` (`..persistence.jdbc`, condicional `jdbc`) | Sí: `SET LOCAL` literales (`hnsw.iterative_scan=relaxed_order`, `hnsw.ef_search=<cfg>`, `statement_timeout=<branchTimeout>`) | `Wrapped.unwrap()` → `cancelRequest().timeout(2s)` → cierre físico (`timeout(2s)`) → cierre envoltorio (pool invalida) |
+| `KnowledgeVectorSearchPort` | `hasChunksFromOtherModels(model)` | `R2dbcKnowledgeVectorSearchAdapter` (`DatabaseClient`) | `JdbcKnowledgeVectorSearchAdapter` | No (lectura puntual) | Se abandona |
+| `ProductVectorSearchPort` | `searchProducts(query, model, limit)`, `searchProducts(query, model, limit, filters)` | `R2dbcProductVectorSearchAdapter` (`..persistence`) | `JdbcProductVectorSearchAdapter` (`..persistence.jdbc`, condicional `jdbc`) | Sí: `SET LOCAL` literales (`hnsw.iterative_scan=relaxed_order`, `hnsw.ef_search=<cfg>`, `statement_timeout=<branchTimeout>`) | `Wrapped.unwrap()` → `cancelRequest().timeout(2s)` → cierre físico (`timeout(2s)`) → invalidación en pool |
+| `LexicalSearchPort` | `searchKnowledge(...)`, `searchProducts(...)` | `R2dbcLexicalSearchAdapter` (`..persistence`) | `JdbcLexicalSearchAdapter` (`..persistence.jdbc`, condicional `jdbc`) | Sí: `SET LOCAL statement_timeout=<branchTimeout>` | `Wrapped.unwrap()` → `cancelRequest().timeout(2s)` → cierre físico (`timeout(2s)`) → invalidación en pool |
+| `EmbeddingPort` | `embed(texts, purpose)`, `modelName()` | `WebClientEmbeddingAdapter` (`..out.embedding`, activo en ambos modos) | El mismo `WebClientEmbeddingAdapter` (no depende de JDBC ni `BlockingCalls`) | N/A (HTTP `WebClient`, `maxInMemorySize = 16 MiB`) | Cancela la petición HTTP en vuelo |
+
+Las consultas cancelables se ejecutan vía `ConnectionFactory.create()` + `Connection.createStatement` (para conservar
+`r2dbc-proxy` y permitir `Wrapped.unwrap()` → `cancelRequest()`); `hasChunksFromOtherModels` usa `DatabaseClient`. En
+modo `VECTOR`, `SET LOCAL statement_timeout` introduce un límite de 5 s (antes ausente en JDBC; `503 DATABASE_UNAVAILABLE`);
+en modo `HYBRID`, `.timeout(branchTimeout)` de `HybridSearchExecutor` vence antes, cancela la sentencia en PostgreSQL y
+produce `TimeoutException` (`LEXICAL_TIMEOUT` en la rama léxica).
 
 Todos los errores de base de datos de los adaptadores R2DBC se traducen **fuera** de la transacción vía
 `R2dbcPersistenceErrors` a `TechnicalException(ResponseCodeEnum.DATABASE_UNAVAILABLE, cause)`. Ningún adaptador importa
@@ -33,11 +39,12 @@ antes de adquirir conexión.
 | Aspecto | Contrato |
 | --- | --- |
 | Endpoint | `POST {spring.ai.openai.base-url}/embeddings` (mismas propiedades `spring.ai.openai.*` de `application.yml`, `dev` y compose) |
-| Cabeceras | `Authorization: Bearer {spring.ai.openai.api-key}`, `Content-Type: application/json`, `x-shoplab-request-id` (desde Reactor Context), `traceparent` única (OTel si `Tracer != NOOP`, manual si `NOOP`) |
-| Cuerpo | `{"model": "<spring.ai.openai.embedding.model>", "input": [...], "user": "purpose:<purpose>"}` |
+| Códec y timeout | `maxInMemorySize` explícito y acotado a **16 MiB** (`codecs.defaultCodecs().maxInMemorySize(16 * 1024 * 1024)`, soporta lotes de 64 × 1 024 floats ~800 KiB–1,2 MiB sin `DataBufferLimitException`); `spring.ai.openai.timeout` aplicado tanto en Netty `responseTimeout` como en `Mono.timeout(...)` total |
+| Cabeceras | `Authorization: Bearer {spring.ai.openai.api-key}`, `Content-Type: application/json`, `x-shoplab-request-id` leído de `GatewayHeaders.REQUEST_ID_CONTEXT_KEY`, `traceparent` única (OTel si `Tracer != NOOP`, manual si `NOOP`) |
+| Entrada vacía / Cuerpo | Lista vacía → `Mono.just(List.of())` sin llamada HTTP; si no, `{"model": "<spring.ai.openai.embedding.model>", "input": [...], "user": "purpose:<purpose>"}` |
 | Respuesta | Ordenada por `index`, validado `vectors.size() == texts.size()` y `vector.length == 1024` (`EMBEDDING_DIMENSION_MISMATCH`) |
-| Errores | `error.type == "budget_exceeded"` → `EMBEDDING_BUDGET_EXCEEDED`; HTTP `401/403/404/429/5xx` o fallo de red/timeout → `EMBEDDING_SERVICE_UNAVAILABLE`; resto → `EMBEDDING_SERVICE_FAILED`. Nunca loguear textos ni `error.message` |
-| Dependencias | Se retiran `spring-ai-starter-model-openai`, `spring-ai-bom` y `<spring-ai.version>` de `pom.xml` tras verificar 0 usos restantes; nota breve y datada en `docs/adr/0017-embeddings-solo-en-retrieval.md` |
+| Errores y logs | Log `WARN` con `status`, `type` y `code` del gateway (nunca textos ni `error.message`); `error.type == "budget_exceeded"` → `EMBEDDING_BUDGET_EXCEEDED`; HTTP `401/403/404/429/5xx` o fallo de red/timeout → `EMBEDDING_SERVICE_UNAVAILABLE`; resto → `EMBEDDING_SERVICE_FAILED` |
+| Dependencias y métricas | Se retiran `spring-ai-starter-model-openai`, `spring-ai-bom` y `<spring-ai.version>` de `pom.xml` tras verificar 0 usos restantes (dejan de emitirse observaciones `gen_ai.*` de Spring AI; verificado 0 dependencias en paneles/alertas); nota breve y datada en `docs/adr/0017-embeddings-solo-en-retrieval.md` |
 
 ## 4. Contrato de configuración, `DatabaseConfig` y entornos
 
@@ -59,6 +66,8 @@ antes de adquirir conexión.
   4. `BlockingCalls` queda sin llamadores fuera de `..persistence.jdbc..` (listo para borrarse con JDBC en LAB-142).
 - **BlockHound**: cero permisos JDBC, cero comodines; retirar `JvmBuiltInsPackageFragmentProvider#findPackage` si ya no
   se requiere al eliminar `openai-java`/`kotlin-reflect`.
-- **Evaluación RAG (LAB-28)**: `recall@1/3/5` y `MRR` sobre `golden.jsonl` en modos `vector` y `hybrid` con
-  `shoplab-eval retrieval` (Ollama + `bge-m3`): `r2dbc >= jdbc` (`delta >= 0.0000`) registrado en `validation.md` en el
-  mismo PR de `shoplab-helpdesk`.
+- **Evaluación RAG (LAB-28)**: `recall@1/3/5`, `hit@k` y `MRR` sobre `golden.jsonl` **y** `golden-lexical.jsonl --focused`
+  (pasando `--kb ../shoplab-helpdesk/data/kb`) en modos `vector` y `hybrid` con `shoplab-eval retrieval` (Ollama +
+  `bge-m3`), verificando `retrieval_search_hybrid_degraded_total == 0` en cada pasada híbrida y diff de
+  `retrieval-detail.csv`: `r2dbc >= jdbc` y `>= baseline` (`delta >= 0.0000`) registrado en `validation.md` en el mismo
+  PR de `shoplab-helpdesk`.

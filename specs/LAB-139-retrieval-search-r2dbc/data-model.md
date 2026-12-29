@@ -16,7 +16,7 @@ R2DBC de búsqueda operan en modo **solo lectura** sobre el esquema `retrieval` 
 | `content` | `text` | `String` | Texto devuelto en `SearchResult` y `ProductSearchResult` |
 | `embedding` | `public.vector(1024)` NULL | Entrada: `io.r2dbc.postgresql.codec.Vector.of(float[])`; salida: `double` (`1 - (embedding <=> $n)`) | Similitud de coseno y ordenación HNSW; filtrado siempre por `embedding IS NOT NULL` (ADR-0017) |
 | `embedding_model` | `text` NULL | `String` | Aislamiento estricto por modelo activo (`embedding_model = $n`, ADR-0017) |
-| `source_type` | `text` (`KNOWLEDGE`\|`PRODUCT`) | `String` | Selección del espacio vectorial y del índice parcial HNSW correspondiente |
+| `source_type` | `text` (`KNOWLEDGE`\|`PRODUCT`) | `String` (literal desde enum `ChunkSourceType` en `WHERE`) | Selección del espacio vectorial y emparejamiento seguro del índice parcial HNSW correspondiente |
 | `external_id` | `text` NULL | `String` | `product_id` en productos y referencia en formato de sección |
 | `metadata ->> 'section'` | `text` NULL | `String` (`COALESCE(..., '')`) | Sección de conocimiento |
 | `metadata ->> 'topic'` | `text` NULL | Filtro: `= ANY($n)` (`String[]`) | Filtro de temas permitidos (LAB-36) |
