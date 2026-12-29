@@ -376,11 +376,14 @@ services:
     restart: "no"
 
   # Catalogo e inventario (LAB-113): API en /api/catalog por el gateway y servidor MCP en /mcp. El 8085 del host es para
-  # depurar. Los datos se copian una vez con scripts/migrate-catalog.sh.
+  # depurar. Los datos se copian una vez con scripts/migrate-catalog.sh. Lee con R2DBC (ADR-0041, LAB-140);
+  # SHOPLAB_CATALOG_PERSISTENCE_MODE=jdbc vuelve a los adaptadores JDBC. Flyway sigue en POSTGRES_URL.
   catalog-service:
-    image: ${CATALOG_IMAGE:-ghcr.io/leandroamariles/catalog-service:v0.2.0}
+    image: ${CATALOG_IMAGE:-ghcr.io/leandroamariles/catalog-service:v0.3.0}
     environment:
       POSTGRES_URL: jdbc:postgresql://postgres:5432/catalog
+      R2DBC_URL: r2dbc:postgresql://postgres:5432/catalog
+      SHOPLAB_PERSISTENCE_MODE: ${SHOPLAB_CATALOG_PERSISTENCE_MODE:-r2dbc}
       POSTGRES_USER: catalog
       POSTGRES_PASSWORD: ${CATALOG_DB_PASSWORD:-change-me-local-only}
     ports:
