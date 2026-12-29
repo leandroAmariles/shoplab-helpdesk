@@ -120,10 +120,8 @@ No se tocaron `shoplab-contracts`, `frontend/` ni migraciones Flyway. No hay end
 
 - [ ] **T025/SC-006**: `make up-all` con Ollama y `bge-m3` en modo `r2dbc` (subir, indexar y listar documentos en la pantalla LAB-25), ahora con la imagen real `v0.6.0`. **No comprobado**: lo ejecutará el usuario o con su permiso.
 - [x] Imagen publicada: `retrieval-service` `v0.6.0` (release-please #34, 2026-12-29); el compose la usa por defecto.
-- [ ] `compose-images` (compara el compose con las versiones que `shoplab-infra` declara para `dev`): `dev` declara todavía `retrieval-service` `v0.5.1`
-  (`apps/retrieval-service/overlays/dev/kustomization.yaml`; ya fija `SHOPLAB_PERSISTENCE_MODE=jdbc`, así que subirla a `v0.6.0` es segura) y `eval-service` `v0.2.0`
-  frente a `v0.1.1` en el compose (lo corrige helpdesk#268, LAB-136). Mientras tanto la comprobación falla.
-- [x] CI de GitHub Actions: retrieval #33 (verify + Qodana) e infra #74 en verde; helpdesk #269 salvo `compose-images` (punto anterior).
+- [x] `compose-images` (compara el compose con las versiones que `shoplab-infra` declara para `dev`): en verde con `retrieval-service` `v0.6.0` (dev ya lo despliega, `shoplab-infra` `4c4252c`) y `eval-service` `v0.2.0`. Las líneas de `eval-service` (imagen `v0.2.0` y `R2DBC_URL` de `eval`) son idénticas a las de helpdesk#268 (LAB-136) y se repiten aquí para romper la dependencia circular: #268 espera a retrieval `v0.6.0` y este PR a eval `v0.2.0`.
+- [x] CI de GitHub Actions: retrieval #33 (verify + Qodana) e infra #74 en verde; helpdesk #269 con `compose-images` incluido.
 - [ ] `readiness` de `dev` con `r2dbc` y fijación de `jdbc` aplicada en el clúster (`shoplab-infra#74` ya fusionado; falta comprobarlo desplegado).
 - [x] Incidente de pruebas (corregido, no inspeccionado): una prueba de contexto real del arriendo se conectó por error a `localhost:5432/retrieval` del PostgreSQL local del usuario
   (3 ejecuciones; Flyway sin migraciones nuevas, posible indexado de arranque y una fila temporal `r2lock-closing-test` liberada al cerrar). La prueba pasa ahora la URL del
