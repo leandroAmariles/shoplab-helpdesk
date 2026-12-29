@@ -6,7 +6,7 @@ Evidencia por criterio de aceptación. Lo que **no** está verificado figura en 
 |---|---|---|
 | `shoplab-infra` | #74 `chore(retrieval): [LAB-138] pin retrieval-service to jdbc mode in dev before r2dbc release` | abierto |
 | `shoplab-retrieval-service` | #33 `feat(persistence): [LAB-138] migrate document, chunk, lock and catalog sync adapters to r2dbc` | borrador (decisión de la sección 3) |
-| `shoplab-helpdesk` | este PR | borrador hasta publicar la imagen (sección 8) |
+| `shoplab-helpdesk` | este PR | **borrador, no fusionable** hasta que se publique la release de retrieval-service y el compose suba `RETRIEVAL_IMAGE` en el mismo commit (sección 8) |
 
 Orden de fusión: **infra → retrieval-service (y su PR de release de release-please) → helpdesk**.
 
@@ -103,7 +103,7 @@ No se tocaron `shoplab-contracts`, `frontend/` ni migraciones Flyway. No hay end
 
 ## 8. No verificado / pendiente
 
-- [ ] `make up-all` con Ollama y `bge-m3` en modo `r2dbc` (subir, indexar y listar documentos en la pantalla LAB-25).
+- [ ] **T025/SC-006**: `make up-all` con Ollama y `bge-m3` en modo `r2dbc` (subir, indexar y listar documentos en la pantalla LAB-25). **No comprobado**: se hará con la imagen real tras la release; hoy el compose conserva `RETRIEVAL_IMAGE` en `v0.5.1`, que ignora `R2DBC_URL`.
 - [ ] Imagen publicada: el `RETRIEVAL_IMAGE` del compose solo puede apuntar a un tag existente, que aparece al fusionar #33 y su PR de release.
 - [ ] CI de GitHub Actions sobre los tres PR.
 - [ ] `readiness` de `dev` y fijación de `jdbc` aplicada en el clúster (`shoplab-infra#74`).
