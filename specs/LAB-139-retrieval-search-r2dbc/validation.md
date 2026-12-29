@@ -28,7 +28,7 @@ Fecha: 2026-12-29. Código: `shoplab-retrieval-service` PR
 | FR-016: sin migraciones, contratos ni cambios en infra | Sin cambios; `shoplab-infra` `65b52ed` ya fija `jdbc` y `R2DBC_URL` |
 | SC-004: recall y MRR | Sección «LAB-28» |
 | SC-005: vuelta atrás | `shoplab.persistence.mode=jdbc`; `SearchParityJdbcVsR2dbcIntegrationTests` |
-| SC-006: `make up-all` y `make up` | **No comprobado** (ver «Pendiente») |
+| SC-006: `make up-all` y `make up` | Comprobado el 2026-12-29 (ver «Entornos») |
 
 ### `EXPLAIN`
 
@@ -88,6 +88,24 @@ uv run python -m shoplab_eval retrieval --base-url http://127.0.0.1:18239 --kb <
 
 ## Pendiente
 
-- Fusionar el PR #35 y el PR de release; la imagen `v0.7.0` que fija `infra/docker-compose.yml` todavía no existe.
-- `make up-all` y `make up` (SC-006), después de publicar la imagen.
 - La búsqueda de catálogo no entra en LAB-28; su paridad la cubren las pruebas automatizadas.
+
+## Entornos (SC-006)
+
+Verificación única de los cuatro servicios el 2026-12-29, autorizada por el usuario, con el compose de `origin/main`
+(`7abf2be`) y `shoplab-infra` `0819abe`: `make up-all` sobre el PostgreSQL y el Ollama (`bge-m3`, GPU) locales y, después,
+`make up OPTIONAL_COMPONENTS=grafana`. Entre ambos se usó `docker stop`, no `make down`: no se borró ningún contenedor ni
+volumen.
+
+| Comprobación | Resultado |
+|---|---|
+| `make up-all`: `retrieval-service:v0.7.0` | `Persistence mode: r2dbc`, readiness `UP` |
+| `GET /api/knowledge/search` `VECTOR` e `HYBRID` | 200 con el documento de prueba primero; en `HYBRID`, ramas `VECTOR` y `LEXICAL`, sin degradación |
+| Cancelación (`retrieval.chunk` bloqueada, cliente cortado a los 3 s) | en los dos modos de búsqueda la consulta desaparece de `pg_stat_activity` con el bloqueo aún activo, 0 conexiones adquiridas y la búsqueda siguiente responde 200 |
+| `make up`: clúster de `dev` | `v0.7.0`, `Persistence mode: jdbc`, readiness `UP` |
+
+LAB-28 repetido sobre la base local (24 documentos de `data/kb` más 32 951 productos de catálogo): `golden` vectorial y
+los dos conjuntos léxicos dan los valores de la tabla de arriba. `golden` híbrido da recall@1 0,3618, recall@3 0,8092,
+recall@5 0,9342 y MRR 0,6439 (arriba: 0,4145, 0,7961, 0,9342 y 0,6672). **No viene de R2DBC**: la misma pasada en `jdbc`,
+sobre los mismos datos, produce `retrieval-detail.csv` y `retrieval-summary.csv` idénticos. La diferencia con la tabla se
+atribuye a que aquella base no tenía el catálogo; esa causa no se ha comprobado.

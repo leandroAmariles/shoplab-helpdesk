@@ -96,10 +96,6 @@ Revisados sin cambios necesarios: `docs/admin-eval.md` y `docs/mapa-servicios.md
 
 ## 4. Sin comprobar
 
-- **T031**: `make up` y `make up-all`. La imagen `eval-service:v0.2.0` ya está publicada (apartado 5), pero **no se ha ejecutado
-  ninguna de las dos órdenes**: las pide el coordinador al usuario.
-- `/admin-eval` en la interfaz (lista y detalle) y el arranque de `eval-service` en el clúster de `dev` en `jdbc` (el despliegue a `dev`
-  de `v0.2.0` se hizo con `[LAB-103]`, pero no se ha mirado el pod ni la línea `Persistence mode: jdbc`).
 - Trivy del servicio y `kustomize`/`kubeconform` de infra, que no corre en la CI para cambios en `apps/**` y no pudo ejecutarse en local.
 - El permiso `NativePRNG` de BlockHound en Linux: la CI del servicio, que corre en Linux, pasó tras el arreglo de la prueba
   de guardados concurrentes (eval-service #28), pero ninguna prueba ejercita ese permiso en concreto.
@@ -112,3 +108,21 @@ Revisados sin cambios necesarios: `docs/admin-eval.md` y `docs/mapa-servicios.md
    borrar antes sus resultados); se arregló en #28 y la release `v0.2.0` quedó **publicada y fusionada** (#27, 2026-12-29).
 3. `shoplab-helpdesk` #268, este PR (**borrador**): el compose usa `eval-service:v0.2.0` con `R2DBC_URL`. `scripts/check_compose_images.py`
    contra `shoplab-infra` `main` da "Compose usa las versiones de dev en 7 imágenes", porque `dev` ya despliega `v0.2.0`.
+
+## 6. Entornos (T031)
+
+Verificación única de los cuatro servicios el 2026-12-29, autorizada por el usuario, con el compose de `origin/main`
+(`7abf2be`) y `shoplab-infra` `0819abe`: `make up-all` sobre el PostgreSQL y el Ollama (`bge-m3`, GPU) locales y, después,
+`make up OPTIONAL_COMPONENTS=grafana`. Entre ambos se usó `docker stop`, no `make down`: no se borró ningún contenedor ni
+volumen.
+
+| Comprobación | Resultado |
+|---|---|
+| `make up-all`: `eval-service:v0.2.0` | sano, `Persistence mode: r2dbc`, readiness `UP` (el grupo incluye `r2dbc`), `r2dbc_pool_*` publicadas |
+| Guardado por R2DBC | `shoplab-eval retrieval --save` por el gateway, con un token temporal: 76 resultados y 0 revisiones de caso nuevas; MRR 0,6556 y recall@5 0,9276, como en LAB-28 |
+| `/api/eval/history` y `/admin-eval` | lista de 4 ejecuciones, detalle de la nueva en la interfaz y comparación con `lab130-base-1` (200) |
+| Limpieza | ejecución de prueba borrada: `eval_run`, `eval_case` y `eval_result` con el mismo recuento y suma de comprobación que antes; `eval-service` recreado sin token |
+| `make up`: clúster de `dev` | Argo CD `Synced`/`Healthy`, `v0.2.0` con `Persistence mode: jdbc` y readiness `UP` |
+
+`scripts/verify-eval-migration.sh` informa diferencias en `eval_run` y `eval_result`: compara con la base del monolito, que
+dejó de escribirse; las filas de más son ejecuciones posteriores a la migración.

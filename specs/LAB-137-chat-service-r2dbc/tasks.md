@@ -71,7 +71,7 @@ Las pruebas van con o antes de la implementación (constitución IV). La referen
 ## Fase 8: `shoplab-helpdesk` (tras la release del chat) — US6
 
 - [ ] T024 [US6] En `shoplab-helpdesk/infra/docker-compose.yml`, subir la imagen de `chat-service` a la release y añadir `R2DBC_URL: r2dbc:postgresql://postgres:5432/chat`.
-- [ ] T025 [US6] Desde `shoplab-helpdesk/Makefile`: `make up` (clúster, chat en `jdbc`) y `make up-all` (compose, chat en `r2dbc`), con los pasos de [quickstart.md](quickstart.md); añadir el resultado a `shoplab-helpdesk/specs/LAB-137-chat-service-r2dbc/validation.md`.
+- [x] T025 [US6] Desde `shoplab-helpdesk/Makefile`: `make up` (clúster, chat en `jdbc`) y `make up-all` (compose, chat en `r2dbc`), con los pasos de [quickstart.md](quickstart.md); añadir el resultado a `shoplab-helpdesk/specs/LAB-137-chat-service-r2dbc/validation.md`.
 - [x] T026 [US6] Generar `shoplab-helpdesk/specs/LAB-137-chat-service-r2dbc/requests.http` solo si algún endpoint cambió; no está previsto, así que basta decirlo en `validation.md`. PR `chore(compose): [LAB-137] run chat-service with r2dbc locally`.
 
 ## Dependencias

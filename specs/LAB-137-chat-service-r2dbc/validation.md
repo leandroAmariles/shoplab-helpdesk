@@ -50,16 +50,23 @@ así que el renderizado solo se comprobó en local.
 
 ## Estado de los PR (2026-12-29)
 
-shoplab-infra#75 y shoplab-chat-service#40 están fusionados. La release `v0.7.0` (shoplab-chat-service#41) aún no está
-publicada.
+shoplab-infra#75 y shoplab-chat-service#40 están fusionados. La release `v0.7.0` (shoplab-chat-service#41) quedó publicada
+después, el mismo día.
 
-## Pendiente (Fase 8, tras la release `v0.7.0` del chat)
+## Entornos (T025)
 
-- `make up` (clúster, chat en `jdbc`) y `make up-all` (compose, chat en `r2dbc`) con los pasos de
-  [quickstart.md](quickstart.md): **no ejecutados**.
-- `compose-images` falla en este PR por dos motivos: `chat-service` (`v0.7.0` en compose, `v0.6.0` en `dev`), hasta que
-  se publique la release y actualice `dev`; y `eval-service` (`v0.1.1` en compose, `v0.2.0` en `dev`), que no es de esta
-  historia y se corrige con [#268](https://github.com/leandroAmariles/shoplab-helpdesk/pull/268).
-- Al desplegar en `dev`, comprobar la readiness del chat: incluye `r2dbc` también en modo `jdbc`, y la conexión reactiva
-  desde el clúster no se ha probado.
-- `requests.http`: no se genera, ningún endpoint cambió.
+Verificación única de los cuatro servicios el 2026-12-29, autorizada por el usuario, con el compose de `origin/main`
+(`7abf2be`) y `shoplab-infra` `0819abe`: `make up-all` sobre el PostgreSQL y el Ollama (`bge-m3`, GPU) locales y, después,
+`make up OPTIONAL_COMPONENTS=grafana`. Entre ambos se usó `docker stop`, no `make down`: no se borró ningún contenedor ni
+volumen.
+
+| Comprobación | Resultado |
+|---|---|
+| `make up-all`: `chat-service:v0.7.0` | sano, `Persistence mode: r2dbc`, readiness `UP` (el grupo incluye `r2dbc`), `r2dbc_pool_*` publicadas |
+| `POST /api/chat` (SSE, por el gateway), dos turnos | `sources`, `token` y `done` con `turnId`; la repregunta «¿Y si está dañado?» se entendió con el turno anterior; ambos turnos guardados |
+| `PUT /api/chat/feedback/{turnId}` | 200, fila guardada |
+| Limpieza | la conversación de prueba se borró; `conversation_turn` y `feedback` vuelven a 38 y 1 |
+| `make up`: clúster de `dev` | Argo CD `Synced`/`Healthy`, `v0.7.0` con `Persistence mode: jdbc` y readiness `UP` |
+
+`scripts/verify-chat-migration.sh` informa diferencias porque compara con la base del monolito, que dejó de escribirse.
+`requests.http`: no se genera, ningún endpoint cambió.

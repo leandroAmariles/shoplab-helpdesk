@@ -78,7 +78,7 @@ Nota: en modo `r2dbc` el contexto no arranca hasta que existan T015 y T017; las 
 ## Fase 8: `shoplab-helpdesk` (tras la release del catálogo) — US4
 
 - [X] T026 [US4] En `shoplab-helpdesk/infra/docker-compose.yml`, subir `catalog-service` a la release y añadir `R2DBC_URL: r2dbc:postgresql://postgres:5432/catalog` y `SHOPLAB_PERSISTENCE_MODE: ${SHOPLAB_CATALOG_PERSISTENCE_MODE:-r2dbc}`, en el mismo commit.
-- [ ] T027 [US4] Desde `shoplab-helpdesk/Makefile`: `make up` funcionando (clúster, catálogo en `jdbc`) y `make up-all` (compose, catálogo en `r2dbc`) con los pasos de `quickstart.md`, por separado y con `make down` entre ambos (publican los mismos puertos 8080 y 4000); anotar en `shoplab-helpdesk/specs/LAB-140-catalog-service-r2dbc/validation.md`, incluido que no hay `requests.http` porque ningún endpoint cambia. PR `chore(compose): [LAB-140] run catalog-service with r2dbc locally`.
+- [x] T027 [US4] Desde `shoplab-helpdesk/Makefile`: `make up` funcionando (clúster, catálogo en `jdbc`) y `make up-all` (compose, catálogo en `r2dbc`) con los pasos de `quickstart.md`, por separado y con `make down` entre ambos (publican los mismos puertos 8080 y 4000); anotar en `shoplab-helpdesk/specs/LAB-140-catalog-service-r2dbc/validation.md`, incluido que no hay `requests.http` porque ningún endpoint cambia. PR `chore(compose): [LAB-140] run catalog-service with r2dbc locally`.
 
 ## Dependencias
 
