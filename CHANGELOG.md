@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.41.0](https://github.com/leandroAmariles/shoplab-helpdesk/compare/v0.40.1...v0.41.0) (2026-12-29)
+
+
+### Features
+
+* **compose:** [LAB-138] wire R2DBC_URL for retrieval-service and record validation ([#269](https://github.com/leandroAmariles/shoplab-helpdesk/issues/269)) ([fc366fa](https://github.com/leandroAmariles/shoplab-helpdesk/commit/fc366fa66fdf20c43d93965d7764164d86dfab30))
+* **compose:** [LAB-139] update retrieval-service image, record LAB-28 metrics and validation ([#279](https://github.com/leandroAmariles/shoplab-helpdesk/issues/279)) ([b5ab8d0](https://github.com/leandroAmariles/shoplab-helpdesk/commit/b5ab8d0b572e9ed6fec07871285a215fd0633b43))
+* **observability:** [LAB-97] add chat SLO dashboard, k6 load suite and capacity docs ([#273](https://github.com/leandroAmariles/shoplab-helpdesk/issues/273)) ([8140443](https://github.com/leandroAmariles/shoplab-helpdesk/commit/81404432130ef792e64d28033451bf6f3bba300a))
+
 ## [0.40.1](https://github.com/leandroAmariles/shoplab-helpdesk/compare/v0.40.0...v0.40.1) (2026-12-29)
 
 
