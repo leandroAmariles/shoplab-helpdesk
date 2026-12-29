@@ -161,7 +161,7 @@ fuente (principio 4): no hay una librería Maven compartida.
 Un servicio que ya existe (con `JdbcTemplate`) pasa a R2DBC siguiendo el patrón que fijó `shoplab-eval-service` (LAB-136,
 ADR-0041). El contrato completo, con los archivos de cada punto, está en
 [`specs/LAB-136-eval-service-r2dbc/contracts/migration-pattern.md`](../../specs/LAB-136-eval-service-r2dbc/contracts/migration-pattern.md).
-Los servicios que lo repiten son `catalog-service` (LAB-137), `chat-service` (LAB-139) y `retrieval-service` (LAB-140).
+Los servicios que lo repiten son `chat-service` (LAB-137), `retrieval-service` (LAB-138 y LAB-139) y `catalog-service` (LAB-140).
 
 1. **Un modo por propiedad.** `shoplab.persistence.mode=jdbc|r2dbc`, `r2dbc` por defecto; cada adaptador se elige con
    `@ConditionalOnProperty` y los JDBC viven en `infrastructure/out/persistence/jdbc/` para borrarlos enteros más tarde. Un valor

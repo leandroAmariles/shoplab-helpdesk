@@ -94,6 +94,9 @@ make up     # PostgreSQL, Ollama (puerto 11434, GPU si la hay), clúster y túne
 make seed   # carga los documentos de data/kb y sincroniza el catálogo de productos con el índice de búsqueda
 make down   # cierra los túneles y detiene todo; no borra volúmenes
 ```
+Con el entorno sembrado, `make load-test` carga el chat con k6 y guarda los resultados ([`load-tests/`](load-tests/README.md));
+los SLOs y la capacidad están en [`docs/capacidad-chat.md`](docs/capacidad-chat.md).
+
 `make seed` hay que ejecutarlo tras crear un entorno nuevo (o tras `make destroy`): sin él, la búsqueda de productos devuelve
 `results: []`. Muestra el avance de la sincronización y falla con un mensaje claro si no termina en `COMPLETED`. Tarda unos
 **11 minutos la primera vez con GPU** (varias veces más en CPU: sube `CATALOG_SYNC_TIMEOUT`, 3600 s por defecto) y unos

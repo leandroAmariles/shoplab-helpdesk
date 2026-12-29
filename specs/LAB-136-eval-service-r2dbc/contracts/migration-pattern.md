@@ -1,7 +1,7 @@
 # Contrato: patrón de migración de un servicio a R2DBC
 
-Lo fija `shoplab-eval-service` (la primera migración real) y lo reutilizan LAB-137 (`catalog-service`), LAB-139
-(`chat-service`) y LAB-140 (`retrieval-service`). Parte de ADR-0041, de la plantilla (LAB-134) y de la base de pruebas
+Lo fija `shoplab-eval-service` (la primera migración real) y lo reutilizan LAB-137 (`chat-service`), LAB-138 y LAB-139
+(`retrieval-service`) y LAB-140 (`catalog-service`). Parte de ADR-0041, de la plantilla (LAB-134) y de la base de pruebas
 (LAB-135). Cada punto dice **qué se fija** y **dónde está** en `eval-service` (rutas desde `shoplab-eval-service/`, las que dejó la
 implementación de LAB-136, PR eval-service #26).
 
@@ -130,7 +130,7 @@ como `Long`.
 
 ## 10. Lo que cada historia siguiente añade por su cuenta
 
-- **LAB-137 / LAB-139**: cancelación real con `cancelRequest()` y `statement_timeout` por rama; pgvector con el códec del driver.
+- **LAB-137 / LAB-139**: cancelación real con `cancelRequest()`; en LAB-139, además, `statement_timeout` por rama y pgvector con el códec del driver.
 - **LAB-138**: escritura por lotes.
 - **LAB-141**: medición de rendimiento.
 - **LAB-112**: la fila del `outbox` en la misma transacción reactiva.

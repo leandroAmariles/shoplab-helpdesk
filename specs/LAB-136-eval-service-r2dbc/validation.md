@@ -96,15 +96,19 @@ Revisados sin cambios necesarios: `docs/admin-eval.md` y `docs/mapa-servicios.md
 
 ## 4. Sin comprobar
 
-- **T031**: `make up` y `make up-all`. La imagen `eval-service:v0.2.0` que pone el compose **no existe** hasta que se fusione el PR
-  del servicio y se publique su release; no se ha ejecutado ninguna de las dos órdenes.
-- `/admin-eval` en la interfaz (lista y detalle) y el arranque de `eval-service` en el clúster de `dev` en `jdbc`.
-- CI de los tres PR (incluidos `kustomize`/`kubeconform` de infra, que no pudo ejecutarse en local por falta de `kubeconform`, y Trivy).
-- El permiso `NativePRNG` de BlockHound en Linux.
+- **T031**: `make up` y `make up-all`. La imagen `eval-service:v0.2.0` ya está publicada (apartado 5), pero **no se ha ejecutado
+  ninguna de las dos órdenes**: las pide el coordinador al usuario.
+- `/admin-eval` en la interfaz (lista y detalle) y el arranque de `eval-service` en el clúster de `dev` en `jdbc` (el despliegue a `dev`
+  de `v0.2.0` se hizo con `[LAB-103]`, pero no se ha mirado el pod ni la línea `Persistence mode: jdbc`).
+- Trivy del servicio y `kustomize`/`kubeconform` de infra, que no corre en la CI para cambios en `apps/**` y no pudo ejecutarse en local.
+- El permiso `NativePRNG` de BlockHound en Linux: la CI del servicio, que corre en Linux, pasó tras el arreglo de la prueba
+  de guardados concurrentes (eval-service #28), pero ninguna prueba ejercita ese permiso en concreto.
 
-## 5. Repositorios y PR (sin fusionar)
+## 5. Repositorios y PR
 
-1. `shoplab-infra` #73: `chore(dev): [LAB-136] keep eval-service on jdbc until r2dbc is activated`.
-2. `shoplab-eval-service` #26: `feat(persistence): [LAB-136] read and save the evaluation history with R2DBC`; su PR de release solo puede
-   fusionarse después del #73.
-3. `shoplab-helpdesk`: este PR, que solo se fusiona con la imagen `v0.2.0` ya publicada.
+1. `shoplab-infra` #73, **fusionado**: `chore(dev): [LAB-136] keep eval-service on jdbc until r2dbc is activated`.
+2. `shoplab-eval-service` #26, **fusionado**: `feat(persistence): [LAB-136] read and save the evaluation history with R2DBC`. Su PR de
+   release #27 falló una vez en la CI por una carrera en la limpieza de una prueba (causa solo de la prueba: un `DELETE` de casos sin
+   borrar antes sus resultados); se arregló en #28 y la release `v0.2.0` quedó **publicada y fusionada** (#27, 2026-12-29).
+3. `shoplab-helpdesk` #268, este PR (**borrador**): el compose usa `eval-service:v0.2.0` con `R2DBC_URL`. `scripts/check_compose_images.py`
+   contra `shoplab-infra` `main` da "Compose usa las versiones de dev en 7 imágenes", porque `dev` ya despliega `v0.2.0`.
