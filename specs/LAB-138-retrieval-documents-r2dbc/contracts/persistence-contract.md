@@ -74,7 +74,7 @@ retirar `BlockingCalls` al terminar la convivencia.
 | `spring.r2dbc.properties.schema` | `retrieval,public` | heredado | heredado |
 | `spring.r2dbc.pool.*` | `initial-size: 2`, `max-size: 10`, `max-idle-time: 10m`, `max-acquire-time: 5s`, `validation-query: SELECT 1` | heredado / ajustable por env | heredado |
 | `management.endpoint.health.group.readiness.include` | `readinessState,r2dbc,db` (convivencia) | heredado (`r2dbc` también debe conectar en `dev` en modo `jdbc`) | heredado |
-| `management.otlp.metrics.export.enabled` | `false` (trazas OTLP sin endpoint -> apagadas) | heredado | heredado |
+| `management.otlp.metrics.export.enabled` | `false` (métricas OTLP apagadas; las trazas solo se exportan si se configura un endpoint OTLP, que ningún entorno define) | heredado | heredado |
 
 **Cableado de `DatabaseConfig`**: lleva su propio `@EnableConfigurationProperties(DataSourceProperties.class)` e inyecta
 `ObjectProvider<JdbcConnectionDetails>` para arrancar en producción sin `DataSourceAutoConfiguration` (que se desactiva
@@ -90,6 +90,6 @@ al existir `ConnectionFactory`).
      (pasa a `noJdbcOutsideFlyway()` sin argumentos únicamente tras LAB-139 y la retirada del modo `jdbc`).
   2. Regla propia: ninguna clase fuera de `..infrastructure.out.persistence.jdbc..` puede depender de
      `..infrastructure.out.persistence.jdbc..`.
-- **Observabilidad y correlación**: spans `r2dbc.query` verificados con `InMemorySpanExporter`, una única cabecera
+- **Observabilidad y correlación**: spans `query` de `r2dbc-proxy` verificados con `InMemorySpanExporter`, una única cabecera
   `traceparent` hacia `catalog-service` (sin duplicación con el filtro manual) y `requestId` presente en el MDC tras
   operaciones R2DBC.

@@ -78,7 +78,7 @@ endpoints HTTP nuevos o modificados.
 | III. Identificadores en inglés y errores tipados | PASS: todos los identificadores Java en inglés; errores de BD traducidos a `TechnicalException(DATABASE_UNAVAILABLE)` y dimensión inválida a `EMBEDDING_DIMENSION_MISMATCH`, sin `ResponseEntity` en adaptadores |
 | IV. Pruebas primero y cobertura (NON-NEGOTIABLE) | PASS: base `@ServiceConnection` de LAB-135, arranque sin `@ServiceConnection`, `StepVerifier` + rollback + concurrencia con barrera + contrapresión + comparación 500 chunks + spans/correlación + BlockHound + ArchUnit; cobertura JaCoCo `>= 80 %` |
 | V. Evaluación RAG | N/A: no cambian búsqueda, prompts, chunking ni embeddings (la paridad de búsqueda corresponde a LAB-139) |
-| VI. Observabilidad y secretos | PASS: `r2dbc-proxy` + `spring-boot-starter-opentelemetry` (OTLP apagado por defecto), verificación de `r2dbc.query`, cabecera `traceparent` única hacia `catalog-service` y `requestId` en MDC, salud `readiness` con `r2dbc`, sin loguear texto de chunks ni secretos en código |
+| VI. Observabilidad y secretos | PASS: `r2dbc-proxy` + `spring-boot-starter-opentelemetry` (OTLP apagado por defecto), verificación del span `query` de `r2dbc-proxy`, cabecera `traceparent` única hacia `catalog-service` y `requestId` en MDC, salud `readiness` con `r2dbc`, sin loguear texto de chunks ni secretos en código |
 | VII. Simplicidad y decisiones documentadas | PASS: sigue ADR-0017, ADR-0033 y ADR-0041 (reconociendo la desviación temporal en `SpringAiEmbeddingAdapter` hasta LAB-139); sin ORM ni cambios de esquema |
 | Arranque local (`make up-all` / `make up`) | PASS: añadir `R2DBC_URL` junto al bump de `RETRIEVAL_IMAGE` en `infra/docker-compose.yml` mantiene `make up-all` funcionando con Ollama y `bge-m3` en `r2dbc`, mientras `make up` (clúster) permanece en `jdbc` hasta LAB-142 |
 
@@ -177,7 +177,7 @@ shoplab-retrieval-service/
         ├── BatchVectorWriteComparisonIntegrationTests.java                                # nuevo (saveEmbeddings completo 500 chunks 1024-dim: R2DBC vs new JdbcEmbeddingStoreAdapter; CI <= 1,25x)
         ├── FlywayBeforePoolIntegrationTests.java                                          # nuevo (base vacía sin extensión vector -> ModuleSchemaMigrator -> Vector R2DBC)
         ├── PersistenceModeRollbackIntegrationTests.java                                   # nuevo (mode=jdbc + arranque de producción sin @ServiceConnection + readiness r2dbc)
-        ├── R2dbcObservabilityAndCorrelationIntegrationTests.java                          # nuevo (span r2dbc.query con InMemorySpanExporter + traceparent única hacia catalog-service + requestId en MDC)
+        ├── R2dbcObservabilityAndCorrelationIntegrationTests.java                          # nuevo (span `query` con InMemorySpanExporter + traceparent única hacia catalog-service + requestId en MDC)
         └── jdbc/                                                                          # pruebas JDBC movidas y ajustadas (lista explícita en T006)
 
 shoplab-helpdesk/

@@ -301,12 +301,12 @@ de `org.postgresql:r2dbc-postgresql:1.1.3.RELEASE` y `org.springframework.boot:s
     (`CVE-2026-53712`).
   - Pruebas (BOM 4.1.2, ámbito `test`): `spring-boot-testcontainers`, `testcontainers-r2dbc` e
     `io.opentelemetry:opentelemetry-sdk-testing` (usada en `R2dbcObservabilityAndCorrelationIntegrationTests` para
-    verificar spans `r2dbc.query`).
+    verificar spans `query` de `r2dbc-proxy`).
 - **Observabilidad y correlación con OpenTelemetry**:
   - `retrieval-service` maneja hoy `traceparent` manualmente (`RequestIdFilter` y el filtro `WebClient` de
     `CatalogConfiguration`). Al entrar `spring-boot-starter-opentelemetry`, `WebClient` autoinstrumentado puede emitir
     su propia cabecera `traceparent`.
-  - Se añade `R2dbcObservabilityAndCorrelationIntegrationTests` para verificar: (1) emisión real de spans `r2dbc.query`
+  - Se añade `R2dbcObservabilityAndCorrelationIntegrationTests` para verificar: (1) emisión real de spans `query` de `r2dbc-proxy`
     con `InMemorySpanExporter` (muestreo `1.0` en la prueba); (2) hacia `catalog-service` (WireMock) sale exactamente
     **una** cabecera `traceparent` (ajustando el filtro manual de `CatalogConfiguration` si fuera necesario para no
     duplicarla); y (3) `requestId` sigue presente en el MDC tras cruzar operadores R2DBC.
