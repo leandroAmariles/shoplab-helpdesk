@@ -15,7 +15,7 @@ aplazado a F4, cuando haya brokers.
 | --- | --- | --- |
 | Punto de métricas | `GET /actuator/prometheus` del backend | Publica métricas de JVM y HTTP en formato Prometheus, todas con `application="helpdesk-backend"` y la latencia como histograma |
 | Prometheus + Grafana locales | Perfil `observability` de `infra/docker-compose.yml` | Recogen el backend que corre en tu máquina y muestran los dashboards |
-| Dashboards | `infra/observability/dashboards/*.json` | `ShopLab · JVM`, `ShopLab · HTTP`, `ShopLab · Pods`, `ShopLab · Health` y `ShopLab · LLM & Cost`; una sola copia para compose y clúster |
+| Dashboards | `infra/observability/dashboards/*.json` | `ShopLab · JVM`, `ShopLab · HTTP`, `ShopLab · Pods`, `ShopLab · Health`, `ShopLab · LLM & Cost` y `ShopLab · Chat SLOs`; una sola copia para compose y clúster |
 | Métricas del gateway de modelos | `GET /metrics/` de `litellm` (LAB-65) | Tokens, coste de referencia, peticiones, latencia, errores y fallbacks por modelo y consumidor; sin autenticación ([ADR-0042](adr/0042-metricas-de-litellm-sin-autenticacion.md)) |
 | Clúster | `shoplab-infra` | `ServiceMonitor` del backend, regla `BackendDown`, Alertmanager y los mismos dashboards vía Argo CD |
 
@@ -56,7 +56,7 @@ cd backend && SERVER_PORT=8081 ./mvnw spring-boot:run                           
 ## En el clúster local
 
 Lo despliega `shoplab-infra` (ver su `docs/observability.md`): el backend aparece como objetivo `backend` en Prometheus, la
-alerta `BackendDown` en Alertmanager y los cinco dashboards en Grafana, sin pasos manuales tras `make up`. Grafana es opcional y
+alerta `BackendDown` en Alertmanager y los seis dashboards en Grafana, sin pasos manuales tras `make up`. Grafana es opcional y
 no se instala por defecto: `make up OPTIONAL_COMPONENTS=grafana`. Dos matices del
 entorno local (k3s de Floci):
 
@@ -73,6 +73,7 @@ entorno local (k3s de Floci):
 | `ShopLab · HTTP` (`shoplab-http`) | Tasa de peticiones por ruta, latencia p95 por ruta, tasa y porcentaje de errores 5xx, peticiones por estado |
 | `ShopLab · Health` (`shoplab-health`) | Disponibilidad (`up`) de los siete servicios, latencia p95 por servicio Java y por ruta del gateway, de la ingesta y del chat (respuesta y primer token), errores 5xx por segundo y en porcentaje, y errores de ingesta. Sin las peticiones a `/actuator`; un servicio sin tráfico no aparece |
 | `ShopLab · LLM & Cost` (`shoplab-llm-cost`) | Tokens (entrada, salida y total) y coste de referencia en las últimas 24 h, por día y acumulados desde el arranque, por modelo y consumidor; peticiones, p95, errores y fallbacks del gateway de modelos. Zona horaria UTC |
+| `ShopLab · Chat SLOs` (`shoplab-chat-slos`) | Los cuatro SLOs del chat (primer token, latencia por turno, errores y coste por conversación) con su umbral, alertas disparadas, turnos por tipo y 5xx del gateway en la ruta `chat`. Definiciones en [`capacidad-chat.md`](capacidad-chat.md) |
 | `ShopLab · Pods` (`shoplab-pods`) | Estado y disponibilidad de los pods del backend, reinicios, CPU y memoria del contenedor (solo en el clúster). En el k3s local de Floci CPU y memoria salen **sin datos**: el kubelet rechaza el scrape con `401` y no hay métricas de cAdvisor; en un clúster normal sí aparecen |
 
 ### Límites de `ShopLab · LLM & Cost`
@@ -87,6 +88,14 @@ entorno local (k3s de Floci):
 
 Las rutas se agrupan por su plantilla (`/tickets/{id}`), no por el valor concreto, para no multiplicar las series. Las
 rutas que no existen se agrupan en `/**`.
+
+## Alertas de los SLOs del chat
+
+`shoplab-infra` define `PrometheusRule/chat-slos` (LAB-97) con una alerta por SLO: `ChatFirstTokenLatencySLOBreach`,
+`ChatTurnLatencySLOBreach`, `ChatErrorRateSLOBreach` y `ChatCostPerConversationSLOBreach`. Se ven en Prometheus,
+Alertmanager y, con `OPTIONAL_COMPONENTS=grafana`, en *Alerting → Alert rules*. **Alertmanager no tiene receptores
+externos**: nadie recibe un aviso. En compose no hay reglas. La prueba de carga que las ejercita está en
+[`load-tests/`](../load-tests/README.md).
 
 ## Cómo añadir o cambiar un dashboard
 

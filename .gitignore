@@ -56,3 +56,7 @@ ml/artifacts/intent/*.joblib
 # LAB-119: local lock of `python -m intent promote`
 ml/artifacts/intent/.promotion.lock
 
+
+# Resultados locales de pruebas de carga k6 (LAB-97); las corridas de referencia viven en load-tests/results/reference/
+load-tests/results/runs/*
+!load-tests/results/runs/.gitkeep
