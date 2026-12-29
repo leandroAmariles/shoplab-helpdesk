@@ -36,5 +36,6 @@
 ## `shoplab-helpdesk`
 
 - `docker compose -f infra/docker-compose.yml config`: el catálogo recibe `R2DBC_URL` y `SHOPLAB_PERSISTENCE_MODE=r2dbc`.
-- **Pendiente**: `make up` y `make up-all` (T027).
+- **T027 pendiente tras release 0.3.0**: `make up` y `make up-all` no se han ejecutado; se verifica una sola vez, junto con
+  `eval`, `chat` y `retrieval` (decidido por el usuario).
 - No hay `requests.http`: ningún endpoint cambia.
