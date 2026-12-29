@@ -57,7 +57,7 @@ de `org.postgresql:r2dbc-postgresql:1.1.3.RELEASE` y `org.springframework.boot:s
   - Activación de `ReactivePersistenceArchitectureRules.noJdbcOutsideFlyway()` sin exclusiones transitorias (solo
     posible tras LAB-139 y la retirada de los adaptadores JDBC de convivencia).
 
-## D-2. Codificación de pgvector, nulos y escritura por lotes (`Statement.add()` / `bind`) en `r2dbc-postgresql` 1.1.3
+## D-2. Codificación de pgvector, nulos y escritura por lotes (`Statement.add()` / `unnest`) en `r2dbc-postgresql` 1.1.3
 
 - **Hallazgo verificado en el bytecode de `r2dbc-postgresql-1.1.3.RELEASE.jar`**:
   - `io.r2dbc.postgresql.codec.VectorCodec` implementa `Codec<Vector>`:
@@ -95,7 +95,7 @@ de `org.postgresql:r2dbc-postgresql:1.1.3.RELEASE` y `org.springframework.boot:s
   - Cualquier entrada superior al tamaño de lote se particiona en sublotes secuenciales (`Flux.fromIterable(batches).concatMap(...)`)
     de tamaño `<= BATCH_SIZE` dentro de la misma transacción.
 - **Diseño y regla de decisión de la comparación de 500 chunks frente a JDBC (decidido por el coordinador)**:
-  - **Qué se mide**: `saveEmbeddings` completo de cada adaptador (transacción + `FOR UPDATE` + 500 `UPDATE` de vectores
+  - **Qué se mide**: `saveEmbeddings` completo de cada adaptador (transacción + `FOR UPDATE` + escritura de 500 vectores
     de 1 024 dimensiones + `INDEXED`) sobre el mismo documento (restablecido a `PENDING` y sin vectores antes de cada
     medición, o sobre documentos equivalentes idénticos). Mide la operación real de cada adaptador del puerto (en JDBC
     incluye el salto a `boundedElastic` vía `BlockingCalls`, igual que en producción).
@@ -109,9 +109,30 @@ de `org.postgresql:r2dbc-postgresql:1.1.3.RELEASE` y `org.springframework.boot:s
       falsos negativos por ruido de CPU en runners compartidos, imprimiendo las duraciones en consola.
     - En **local** (`validation.md`): evidencia estricta **`mediana R2DBC <= mediana JDBC`** con **`>= 7` iteraciones**
       medidas tras calentamiento, tabuladas en `validation.md`.
-  - **Plan B si R2DBC pierde en local**: el implementador **PARA y pregunta al coordinador** antes de cambiar de
-    estrategia (el candidato técnico es `UPDATE ... FROM unnest($1::uuid[], $2::vector[])`, pero se aparta del literal
-    `Statement.add()` de Jira; no se decide unilateralmente).
+  - **Plan B adoptado (decisión del usuario, 29-12-2026)**: con `Statement.add()` por fila R2DBC perdía en local
+    (≈ 1,7× el tiempo de JDBC), así que `saveEmbeddings` escribe los vectores con **una sentencia por sublote**
+    `UPDATE retrieval.chunk c SET embedding = v.embedding, embedding_model = $3 FROM unnest($1::uuid[], $2::vector[]) AS v(id, embedding) WHERE c.id = v.id`,
+    enlazando `UUID[]` y `io.r2dbc.postgresql.codec.Vector[]` (el códec binario de arrays de `r2dbc-postgresql` 1.1.3
+    codifica `Vector[]`). Se conservan el tamaño de sublote (`<= 500`), la transacción corta con `FOR UPDATE` +
+    comprobación de `updated_at` + `INDEXED`, y se comprueba `rowsUpdated == tamaño del sublote` (un chunk
+    desaparecido o repetido actualiza menos filas: `setRollbackOnly()` y `false`). El criterio de Jira pasa de
+    «`Statement.add()`/`bind` por fila» a «igual o menos tiempo que JDBC»; `Statement.add()` se conserva en la
+    inserción de chunks de conocimiento y en el upsert de catálogo.
+  - **Medición que motivó la decisión** (local, 500 chunks × 1 024 dimensiones, mismo documento y base, alternando
+    adaptadores, 2 calentamientos; medianas en ms):
+
+    | Variante | Corrida 1 (7 m.) | Corrida 2 (9 m.) | Corrida 3 (9 m.) | Razón vs JDBC |
+    |---|---|---|---|---|
+    | JDBC (`batchUpdate`) | 503 | 418 | 426 | 1,00 |
+    | R2DBC `Statement.add()` ×500 (diseño original) | 792 | 746 | 694 | ≈ 1,6–1,8 |
+    | R2DBC `unnest` con `Vector[]` (experimento, pool de la app + proxy) | 321 | 323 | — | ≈ 0,76 |
+
+    Descartado como causa (ninguno cambia el resultado): proxy de observación (pool sin proxy 722 / 710 ms), tamaño de
+    lote (100 frente a 500: 694–781 ms), binario frente a texto (747–834 ms) y `add()` frente a una ejecución por fila
+    (725–807 ms). El sobrecoste es de sentencias individuales del driver.
+  - **Medición con la implementación adoptada** (prueba de CI `BatchVectorWriteComparisonIntegrationTests`, 7 muestras;
+    medianas en ms con otra carga en la máquina, por eso JDBC sale más lento que arriba): R2DBC 368 / 406 / 302 / 276
+    frente a JDBC 768 / 860 / 736 / 623, razón 0,41–0,48.
 
 ## D-3. Guardado atómico por documento (ADR-0017) y liberación temprana de conexiones del pool
 
@@ -140,11 +161,11 @@ de `org.postgresql:r2dbc-postgresql:1.1.3.RELEASE` y `org.springframework.boot:s
     2. Abre una transacción corta con `transactionalOperator.execute(status -> ...)`:
        - `SELECT updated_at FROM retrieval.document WHERE id = $1 FOR UPDATE` -> si está vacío o
          `!current.toInstant().equals(document.version())`, llama a `status.setRollbackOnly()` y devuelve `Mono.just(false)`.
-       - Actualiza `retrieval.chunk` en sublotes `<= 500` con `UPDATE retrieval.chunk SET embedding = $1, embedding_model = $2 WHERE id = $3`
-         usando `Statement.bind(0, Vector.of(vector.vector()))`, `bind(1, model)`, `bind(2, vector.chunkId())` y
-         `Statement.add()` (solo para `i > 0`).
-       - Comprueba que cada `rowsUpdated` del lote es `> 0` (si algún chunk desapareció, llama a
-         `status.setRollbackOnly()` y devuelve `Mono.just(false)`).
+       - Actualiza `retrieval.chunk` en sublotes `<= 500` con una sola sentencia por sublote
+         `UPDATE retrieval.chunk c SET embedding = v.embedding, embedding_model = $3 FROM unnest($1::uuid[], $2::vector[]) AS v(id, embedding) WHERE c.id = v.id`,
+         enlazando `bind(0, UUID[])`, `bind(1, Vector[])` (`Vector.of(vector.vector())`) y `bind(2, model)`.
+       - Comprueba que el `rowsUpdated` del sublote es igual a su tamaño (si algún chunk desapareció o está repetido,
+         llama a `status.setRollbackOnly()` y devuelve `Mono.just(false)`).
        - Ejecuta `UPDATE retrieval.document SET index_status = 'INDEXED', index_error = NULL, indexed_at = now() WHERE id = $1`
          y devuelve `Mono.just(true)`.
     3. Fuera de `transactionalOperator.execute(...)` (para que cualquier error técnico haga rollback antes de traducir),
@@ -301,12 +322,12 @@ de `org.postgresql:r2dbc-postgresql:1.1.3.RELEASE` y `org.springframework.boot:s
     (`CVE-2026-53712`).
   - Pruebas (BOM 4.1.2, ámbito `test`): `spring-boot-testcontainers`, `testcontainers-r2dbc` e
     `io.opentelemetry:opentelemetry-sdk-testing` (usada en `R2dbcObservabilityAndCorrelationIntegrationTests` para
-    verificar spans `r2dbc.query`).
+    verificar spans `query` de `r2dbc-proxy`).
 - **Observabilidad y correlación con OpenTelemetry**:
   - `retrieval-service` maneja hoy `traceparent` manualmente (`RequestIdFilter` y el filtro `WebClient` de
     `CatalogConfiguration`). Al entrar `spring-boot-starter-opentelemetry`, `WebClient` autoinstrumentado puede emitir
     su propia cabecera `traceparent`.
-  - Se añade `R2dbcObservabilityAndCorrelationIntegrationTests` para verificar: (1) emisión real de spans `r2dbc.query`
+  - Se añade `R2dbcObservabilityAndCorrelationIntegrationTests` para verificar: (1) emisión real de spans `query` de `r2dbc-proxy`
     con `InMemorySpanExporter` (muestreo `1.0` en la prueba); (2) hacia `catalog-service` (WireMock) sale exactamente
     **una** cabecera `traceparent` (ajustando el filtro manual de `CatalogConfiguration` si fuera necesario para no
     duplicarla); y (3) `requestId` sigue presente en el MDC tras cruzar operadores R2DBC.

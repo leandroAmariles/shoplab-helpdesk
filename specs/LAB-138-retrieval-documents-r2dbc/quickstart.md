@@ -37,7 +37,7 @@ Verifica en una sola ejecución con Docker (`pgvector/pgvector:0.8.7-pg16`):
   `validation.md`.
 - Orden Flyway (`ModuleSchemaMigrator`) antes de la primera conexión del pool R2DBC y `search_path = retrieval,public`.
 - Arranque de producción de `DatabaseConfig` sin `@ServiceConnection`, modo `shoplab.persistence.mode=jdbc` (vuelta
-  atrás conservada una release), spans `r2dbc.query`, cabecera `traceparent` única hacia `catalog-service`, `requestId`
+  atrás conservada una release), spans `query` de `r2dbc-proxy`, cabecera `traceparent` única hacia `catalog-service`, `requestId`
   en MDC y contratos REST (`/api/documents` y `/api/knowledge/catalog/sync*`) sin cambios.
 - BlockHound sin permisos JDBC (con prueba negativa JDBC en hilo no bloqueante), ArchUnit protegiendo todos los
   adaptadores R2DBC nuevos y prohibiendo dependencias hacia `..persistence.jdbc..`, JaCoCo `>= 80 %`, Checkstyle y PMD

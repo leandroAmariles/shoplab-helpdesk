@@ -29,6 +29,7 @@ help: ## Muestra la ayuda de comandos disponibles
 	@echo "  down       Cierra los tuneles y detiene el cluster y Compose, sin borrar volumenes"
 	@echo "  status       Muestra el estado de los servicios de Compose"
 	@echo "  test-e2e     Ejecuta las pruebas integradas de extremo a extremo (requiere up-all)"
+	@echo "  load-test    Prueba de carga del chat con k6 (LOAD_PROFILE=smoke|baseline|ramp|multi-turn)"
 	@echo "  check-images Compara las versiones de Compose con las que declara dev"
 	@echo ""
 	@echo "Variables configurables:"
@@ -112,6 +113,32 @@ PYTHON ?= python3
 .PHONY: check-images
 check-images: ## Compara las versiones de Compose con las de dev
 	@$(PYTHON) scripts/check_compose_images.py --infra $(INFRA_DIR)
+
+# Prueba de carga del chat con k6 (LAB-97): no corre en CI. Gasta CPU/RAM de Ollama; ver load-tests/README.md.
+# Perfiles (LOAD_PROFILE): smoke, baseline, ramp, multi-turn. Destino (LOAD_TARGET): cluster (make up) o compose.
+LOAD_PROFILE ?= baseline
+LOAD_TARGET ?= cluster
+PROMETHEUS_URL ?= http://localhost:9090
+ALLOW_REMOTE_TARGET ?= 0
+K6_IMAGE ?= grafana/k6:1.1.0
+K6_RUNNER ?= auto
+LOAD_CLEANUP ?= 1
+K6_MAX_CONVERSATIONS ?= 500
+MAX_VUS ?= 6
+# CHAT_BASE_URL y PROM_SCRAPE_WAIT_SECONDS no tienen valor aqui: el script los deriva de LOAD_TARGET.
+.PHONY: load-test
+load-test: export LOAD_PROFILE := $(LOAD_PROFILE)
+load-test: export LOAD_TARGET := $(LOAD_TARGET)
+load-test: export PROMETHEUS_URL := $(PROMETHEUS_URL)
+load-test: export ALLOW_REMOTE_TARGET := $(ALLOW_REMOTE_TARGET)
+load-test: export K6_IMAGE := $(K6_IMAGE)
+load-test: export K6_RUNNER := $(K6_RUNNER)
+load-test: export LOAD_CLEANUP := $(LOAD_CLEANUP)
+load-test: export K6_MAX_CONVERSATIONS := $(K6_MAX_CONVERSATIONS)
+load-test: export MAX_VUS := $(MAX_VUS)
+load-test: export INFRA_DIR := $(INFRA_DIR)
+load-test: ## Prueba de carga del chat con k6 (resultados en load-tests/results/runs/)
+	@bash load-tests/scripts/run-chat-load.sh
 
 .PHONY: test-e2e
 test-e2e: ## Ejecuta la verificacion de salud e integracion E2E

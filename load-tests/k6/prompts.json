@@ -1,0 +1,79 @@
+{
+  "version": "1.0",
+  "singleTurn": [
+    {
+      "id": "policy-returns-01",
+      "category": "policy",
+      "expectSources": true,
+      "message": "¿Cuál es el plazo para devolver un pedido en ShopLab?"
+    },
+    {
+      "id": "policy-shipping-01",
+      "category": "policy",
+      "expectSources": true,
+      "message": "¿Cuánto tarda un envío estándar y cómo puedo rastrearlo?"
+    },
+    {
+      "id": "policy-refunds-01",
+      "category": "policy",
+      "expectSources": true,
+      "message": "¿Cuánto tarda en llegar el reembolso de una devolución?"
+    },
+    {
+      "id": "policy-warranty-01",
+      "category": "policy",
+      "expectSources": true,
+      "message": "¿Qué cubre la garantía legal de un producto?"
+    },
+    {
+      "id": "policy-payments-01",
+      "category": "policy",
+      "expectSources": true,
+      "message": "¿Puedo pagar mi pedido en cuotas?"
+    },
+    {
+      "id": "product-catalog-01",
+      "category": "product",
+      "expectSources": true,
+      "message": "¿Tienen productos de electrónica disponibles en stock?"
+    },
+    {
+      "id": "product-catalog-02",
+      "category": "product",
+      "expectSources": true,
+      "message": "Busco un artículo para la cocina, ¿qué productos hay disponibles?"
+    },
+    {
+      "id": "smalltalk-01",
+      "category": "small_talk",
+      "expectSources": false,
+      "message": "Hola, ¿qué puedes hacer?"
+    }
+  ],
+  "multiTurn": [
+    {
+      "id": "conv-returns-3t",
+      "turns": [
+        "¿Cuál es la política de devoluciones?",
+        "¿Y cuánto tarda el reembolso?",
+        "¿Puedo cambiar el producto en lugar de pedir reembolso?"
+      ]
+    },
+    {
+      "id": "conv-shipping-3t",
+      "turns": [
+        "¿Cuánto tarda el envío estándar?",
+        "¿Cuánto cuesta el envío exprés?",
+        "¿Cómo hago el seguimiento de mi pedido?"
+      ]
+    },
+    {
+      "id": "conv-warranty-3t",
+      "turns": [
+        "¿Qué garantía tienen los productos?",
+        "¿Se puede contratar una garantía extendida?",
+        "¿Cómo hago un reclamo de garantía?"
+      ]
+    }
+  ]
+}
