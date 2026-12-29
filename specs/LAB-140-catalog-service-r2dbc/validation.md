@@ -37,6 +37,19 @@
 ## `shoplab-helpdesk`
 
 - `docker compose -f infra/docker-compose.yml config`: el catálogo recibe `R2DBC_URL` y `SHOPLAB_PERSISTENCE_MODE=r2dbc`.
-- **T027 pendiente tras release 0.3.0**: `make up` y `make up-all` no se han ejecutado; se verifica una sola vez, junto con
-  `eval`, `chat` y `retrieval` (decidido por el usuario).
+- **T027**: comprobado una sola vez, junto con `eval`, `chat` y `retrieval` (ver «Entornos»).
 - No hay `requests.http`: ningún endpoint cambia.
+
+## Entornos (T027)
+
+Verificación única de los cuatro servicios el 2026-12-29, autorizada por el usuario, con el compose de `origin/main`
+(`7abf2be`) y `shoplab-infra` `0819abe`: `make up-all` sobre el PostgreSQL y el Ollama (`bge-m3`, GPU) locales y, después,
+`make up OPTIONAL_COMPONENTS=grafana`. Entre ambos se usó `docker stop`, no `make down`: no se borró ningún contenedor ni
+volumen.
+
+| Comprobación | Resultado |
+|---|---|
+| `make up-all`: `catalog-service:v0.3.0` | sano, `Persistence mode: r2dbc`, readiness `UP` (el grupo incluye `r2dbc`), `r2dbc_pool_*` publicadas |
+| Listado filtrado, categorías, producto, stock, MCP `searchProducts` y categorías por el gateway | 200 en `r2dbc` |
+| Las mismas llamadas con `SHOPLAB_CATALOG_PERSISTENCE_MODE=jdbc` | respuestas idénticas byte a byte; en MCP, el mismo JSON con otro orden de claves |
+| `make up`: clúster de `dev` | Argo CD `Synced`/`Healthy`, `v0.3.0` con `Persistence mode: jdbc` y readiness `UP` |
