@@ -7,14 +7,15 @@
 Se añade un par de adaptadores R2DBC junto a los JDBC, elegidos con `shoplab.persistence.mode`, siguiendo el
 [patrón de LAB-136](../LAB-136-eval-service-r2dbc/contracts/migration-pattern.md). Lo propio del chat: cancelar en
 PostgreSQL la lectura de memoria descartando su conexión ([research](research.md) D-3), feedback transaccional con la
-misma concurrencia (D-5), SSE idéntico (D-7) y convivencia del trazado nuevo con el de Langfuse (D-8).
+misma concurrencia (D-5), SSE idéntico (D-7) y observación de consultas sin tocar el trazado de Langfuse (D-8).
 
 ## Technical Context
 
 **Language/Version**: Java 21, Spring Boot 4.1.2
 
 **Primary Dependencies**: WebFlux, `spring-boot-starter-data-r2dbc`, `r2dbc-postgresql` 1.1.3, `r2dbc-pool`,
-`r2dbc-proxy`, `spring-boot-starter-opentelemetry` (versiones del BOM), `scram` 3.3; JDBC y Flyway se conservan
+`r2dbc-proxy` (versiones del BOM), `scram` 3.3; JDBC y Flyway se conservan; sin
+`spring-boot-starter-opentelemetry` (D-8)
 
 **Storage**: PostgreSQL 16, esquema `chat`, sin cambios
 
@@ -38,7 +39,7 @@ misma concurrencia (D-5), SSE idéntico (D-7) y convivencia del trazado nuevo co
 | III. Errores tipados | Pasa: mismas excepciones y códigos |
 | IV. Pruebas primero, >= 80 % | Pasa: la batería de puertos se escribe antes que los adaptadores R2DBC |
 | V. Evaluación RAG | No aplica: no cambian prompts, recuperación ni modelo |
-| VI. Observabilidad | Pasa: spans sin parámetros; las trazas de Langfuse no cambian (FR-011) |
+| VI. Observabilidad | Pasa: métrica de consultas sin parámetros; las trazas de Langfuse no cambian (FR-011) |
 | VII. Simplicidad y ADR | Pasa: ADR-0041 ya decide; sin ADR nuevo |
 
 Sin desviaciones; revisado de nuevo tras el diseño.
@@ -61,7 +62,7 @@ shoplab-chat-service/
 ├── pom.xml, README.md
 ├── src/main/resources/application.yml
 ├── src/main/java/com/shoplab/chat/
-│   ├── config/                      # PersistenceProperties, TracingConfig (solo si D-8b falla)
+│   ├── config/                      # PersistenceProperties, ChatConfig
 │   ├── shared/config/DatabaseConfig.java
 │   └── infrastructure/out/persistence/
 │       ├── (componente común de filas y listado)
@@ -79,12 +80,16 @@ shoplab-helpdesk/infra/docker-compose.yml
 
 ## Orden de merge
 
+0. PR de esta spec en `shoplab-helpdesk` (#270).
 1. `shoplab-infra`: `SHOPLAB_PERSISTENCE_MODE=jdbc` para el chat (PR propio).
-2. `shoplab-chat-service`: código y release `0.7.0`, después de la release de `catalog-service` con R2DBC (ADR-0041).
+2. `shoplab-chat-service`: código y release `0.7.0`.
 3. `shoplab-helpdesk`: compose con la imagen publicada y `R2DBC_URL`.
 
-El código se trabaja con `git worktree add` desde `origin/main` en
-`C:\Users\Leandro\orca\workspaces\shoplab-chat-service\` (no está registrado en Orca).
+Decidido por el coordinador: la release del chat no espera a `catalog-service`; el orden de ADR-0041 es el de
+activación en `dev`.
+
+`shoplab-infra` y `shoplab-chat-service` se trabajan con `git worktree add` desde `origin/main` en
+`C:\Users\Leandro\orca\workspaces\<repo>\`.
 
 ## Complexity Tracking
 

@@ -94,7 +94,7 @@ Como desarrollador, quiero que BlockHound y ArchUnit impidan volver a meter JDBC
 
 1. **Given** el modo `r2dbc`, **When** corre toda la suite bajo BlockHound, **Then** pasa sin ningún permiso para JDBC ni comodines.
 2. **Given** una clase de producción nueva que use `java.sql`, `javax.sql`, `JdbcTemplate`, `JdbcClient` o `BlockingCalls` fuera de las exclusiones de convivencia, **When** corre la regla, **Then** falla.
-3. **Given** las pruebas de contrato de `chat-service` y el fichero golden, **When** se ejecutan, **Then** pasan sin cambiar ningún archivo de contrato, base de contrato ni golden.
+3. **Given** las pruebas de contrato de `chat-service` y el fichero golden, **When** se ejecutan, **Then** pasan sin cambiar ningún archivo de contrato, `ChatContractBase` ni el golden. En `ChatStreamContractTests` solo cambia la forma de arrancar con la base de datos (`@PostgresTest` por la clase base nueva), no sus aserciones.
 
 ---
 
@@ -104,14 +104,14 @@ Como responsable de la plataforma, quiero que el compose de LAB-110 use `r2dbc` 
 
 **Why this priority**: ADR-0041 exige que la release no cambie `dev` por sí sola.
 
-**Independent Test**: Renderizar el overlay `dev`, y levantar `make up`.
+**Independent Test**: Renderizar el overlay `dev`, levantar el clúster con `make up` y el compose multi-repo con `make up-all`.
 
 **Acceptance Scenarios**:
 
 1. **Given** el cambio de `shoplab-infra`, **When** se renderiza `apps/chat-service/overlays/dev`, **Then** declara `SHOPLAB_PERSISTENCE_MODE=jdbc` y no cambia nada más.
 2. **Given** ese cambio fusionado, **When** la release de `chat-service` actualiza la imagen de `dev`, **Then** el servicio arranca en `jdbc`.
-3. **Given** el compose multi-repo con la imagen de la release, **When** se levanta, **Then** `chat-service` arranca en `r2dbc`, queda sano y el chat recuerda la conversación y admite feedback.
-4. **Given** el entorno local, **When** se ejecuta `make up`, **Then** funciona.
+3. **Given** el compose multi-repo con la imagen de la release, **When** se levanta con `make up-all`, **Then** `chat-service` arranca en `r2dbc`, queda sano y el chat recuerda la conversación y admite feedback.
+4. **Given** el clúster de `dev`, **When** se levanta con `make up`, **Then** todos los servicios quedan sanos y `chat-service` arrancó en `jdbc` (hasta LAB-142).
 
 ### Edge Cases
 
@@ -144,8 +144,8 @@ Como responsable de la plataforma, quiero que el compose de LAB-110 use `r2dbc` 
 **Modo de persistencia y configuración**
 
 - **FR-009**: `shoplab.persistence.mode` admite `jdbc` y `r2dbc` (por defecto), como fija el [patrón de LAB-136](../LAB-136-eval-service-r2dbc/contracts/migration-pattern.md), puntos 1 y 2: adaptadores JDBC aislados en `..persistence.jdbc..`, `DataSource` explícito solo en `jdbc`, Flyway con un `DataSource` privado que no es bean y que termina antes de la primera conexión reactiva.
-- **FR-010**: La configuración, las dependencias, la observabilidad de consultas y la fijación `scram` 3.3 DEBEN ser las del punto 3 del patrón, con `search_path` `chat,public`. `R2DBC_URL`, `POSTGRES_URL`, `POSTGRES_USER` y `POSTGRES_PASSWORD` no cambian de nombre.
-- **FR-011**: La nueva observabilidad NO DEBE alterar las trazas de Langfuse del chat (mismo `trace_id` derivado de `requestId`, mismo árbol de spans, ningún destino nuevo) ni las cabeceras de las llamadas salientes.
+- **FR-010**: La configuración, las dependencias y la fijación `scram` 3.3 DEBEN ser las del punto 3 del patrón, con `search_path` `chat,public`, **salvo `spring-boot-starter-opentelemetry`, que no se añade** (decidido por el coordinador que la spec eligiera la solución más pequeña; [research](research.md), D-8). `R2DBC_URL`, `POSTGRES_URL`, `POSTGRES_USER` y `POSTGRES_PASSWORD` no cambian de nombre.
+- **FR-011**: Cada consulta reactiva se observa como métrica (`r2dbc-proxy`), sin valores de parámetros. NO DEBEN cambiar las trazas de Langfuse (mismo `trace_id` derivado de `requestId`, mismo árbol de spans, mismo destino) ni las cabeceras de las llamadas salientes, incluida `traceparent`.
 
 **Pruebas y guardas**
 
@@ -173,18 +173,18 @@ Sin cambios de esquema: `chat.conversation_turn` (un turno completo, `turn_id` p
 ### Measurable Outcomes
 
 - **SC-001**: Cada criterio de aceptación de LAB-137 se señala en una prueba automatizada o en un paso de [quickstart.md](quickstart.md).
-- **SC-002**: Cero cambios en los contratos, en la base de contrato y en `golden-stream.txt`.
+- **SC-002**: Cero cambios en los contratos, en `ChatContractBase`, en `golden-stream.txt` y en las aserciones de `ChatStreamContractTests`.
 - **SC-003**: La misma batería pasa contra los dos adaptadores y la prueba cruzada no encuentra diferencias.
 - **SC-004**: En 200 ciclos de cancelar y reutilizar la conexión, ninguna sentencia posterior resulta cancelada; toda lectura cancelada desaparece de la base en menos de 2 segundos.
 - **SC-005**: En cualquier repetición de envíos concurrentes hay como máximo una valoración por turno y un turno por `caseId`.
 - **SC-006**: Cobertura de líneas >= 80 %, sin violaciones de Checkstyle ni PMD ni hallazgos HIGH/CRITICAL de Trivy.
-- **SC-007**: `make up` funciona, sin pasadas de comprobación adicionales.
+- **SC-007**: `make up` (clúster de `dev`, chat en `jdbc`) y `make up-all` (compose local, chat en `r2dbc`) levantan todo sano, sin pasadas de comprobación adicionales.
 
 ## Assumptions
 
-- **A comprobar**, cada uno con una prueba antes de apoyarse en ello (detalle en [research.md](research.md)): que `cancelRequest()` no alcanza a la sentencia siguiente (ADR-0041 lo da por no probado); que cortar la conexión HTTP antes del primer evento cancela la lectura; que las etapas posteriores a la lectura no bloquean al pasar a ejecutarse en un hilo del driver; que el trazado nuevo no altera las trazas de Langfuse; que el flujo SSE es idéntico; los tipos y el mapeo de la clave duplicada con el driver.
+- **A comprobar**, cada uno con una prueba antes de apoyarse en ello (detalle en [research.md](research.md)): que `cancelRequest()` no alcanza a la sentencia siguiente (ADR-0041 lo da por no probado); que cortar la conexión HTTP antes del primer evento cancela la lectura; que las etapas posteriores a la lectura no bloquean al pasar a ejecutarse en un hilo del driver; que `r2dbc-proxy` publica la métrica de consultas sin el starter de trazas; que el flujo SSE es idéntico; los tipos y el mapeo de la clave duplicada con el driver.
 - LAB-136 está fusionada y su patrón es la referencia; no se vuelven a decidir sus puntos.
-- ADR-0041 ordena `eval → catalog → chat → retrieval`. El cambio de infra y el desarrollo no esperan; la release de `chat-service` se fusiona después de la de `catalog-service`, que hoy sigue en JDBC.
-- El contrato del patrón de LAB-136 llama `catalog` a LAB-137 y `chat` a LAB-139; en Jira LAB-137 es el chat. Se sigue Jira y no se edita aquella spec.
-- El compose multi-repo de LAB-110 es `infra/docker-compose.yml` de `shoplab-helpdesk`. La comprobación de entorno es `make up`.
+- **Decidido por el coordinador**: el orden `eval → catalog → chat → retrieval` de ADR-0041 es el de **activación** de `r2dbc` en `dev`. La release de `chat-service` no espera a la de `catalog-service`: su único requisito previo es el cambio de `shoplab-infra` (FR-015), y la activación es un commit posterior en infra.
+- Claves del sprint: `eval` LAB-136, `chat` LAB-137, `retrieval` LAB-138 y LAB-139, `catalog` LAB-140. Este PR corrige las que el patrón de LAB-136 tenía cambiadas.
+- El compose multi-repo de LAB-110 es `infra/docker-compose.yml` de `shoplab-helpdesk` y se levanta con `make up-all`. `make up` es el clúster de `dev`, que sigue en `jdbc`.
 - Activar `r2dbc` en `dev` y retirar JDBC son de LAB-142; la medición de rendimiento, de LAB-141.

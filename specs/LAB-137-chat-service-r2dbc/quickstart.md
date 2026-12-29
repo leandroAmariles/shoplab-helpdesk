@@ -24,15 +24,25 @@ kubectl kustomize apps/chat-service/overlays/dev | grep SHOPLAB_PERSISTENCE_MODE
 
 Esperado: `jdbc`, y ningún otro cambio respecto a `main`.
 
-## Local (`shoplab-helpdesk`)
+## Clúster de `dev` (`shoplab-helpdesk`)
 
 ```bash
 make up
 ```
 
-Esperado: funciona, sin pasadas adicionales. Con el compose de LAB-110 y la imagen de la release, el log de
-`chat-service` dice que el modo es `r2dbc`; dos preguntas con el mismo `conversationId` se entienden, `done` trae
-`turnId` y `PUT /api/chat/feedback/{turnId}` responde 200.
+Esperado: todos los servicios sanos, sin pasadas adicionales, y el log de `chat-service` con modo **`jdbc`**.
+
+## Compose multi-repo de LAB-110 (`shoplab-helpdesk`)
+
+Con la imagen de la release y `R2DBC_URL` en `infra/docker-compose.yml`, y sin túneles de `make forward` activos (usan
+los mismos puertos):
+
+```bash
+make up-all
+```
+
+Esperado: `chat-service` sano con modo **`r2dbc`** en el log; dos preguntas con el mismo `conversationId` se entienden,
+`done` trae `turnId` y `PUT /api/chat/feedback/{turnId}` responde 200.
 
 ## Volver atrás
 

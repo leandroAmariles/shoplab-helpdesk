@@ -34,22 +34,33 @@ solo está lo propio del chat.
 - **Hallazgo**: ADR-0041: cancelar la suscripción no detiene la sentencia; hay que llamar a
   `PostgresqlConnection.cancelRequest()`, y el riesgo de que alcance a la sentencia siguiente de una conexión reutilizada
   **no se ha probado**. El método existe en `r2dbc-postgresql` 1.1.3 (`javap`).
-- **Decisión**: solo `recent` cancela en el servidor. El adaptador toma la conexión con `ConnectionFactoryUtils`, usa
-  `Flux.usingWhen` y, al cancelar con la consulta sin terminar: (1) `cancelRequest()`; (2) **cierra la conexión física**;
-  (3) devuelve el envoltorio al pool, que la sustituye al validarla (`validation-query`).
+- **Hallazgo** (bytecode de Spring Boot 4.1.2): los decoradores se aplican a la factoría del driver **antes** de crear el
+  pool. El orden de envoltorios es `PooledConnection` → proxy de `r2dbc-proxy` → `PostgresqlConnection`.
+- **Hallazgo** (bytecode de `r2dbc-pool` 1.0.1): `PooledConnection.close()` valida la conexión en local antes de
+  devolverla; si la validación o la limpieza fallan, **invalida** la referencia (la destruye) y completa sin error. Una
+  conexión física ya cerrada no vuelve a las ociosas. Al adquirir solo hay un reintento (`acquire-retry` 1), así que no
+  se puede confiar en que la validación al adquirir limpie varias conexiones muertas.
+- **Decisión**: solo `recent` cancela en el servidor. No es transaccional: usa `connectionFactory.create()` con
+  `Mono.usingWhen` (sin `ConnectionFactoryUtils`), y los errores `R2dbcException` se traducen a
+  `ConversationMemoryException`. Secuencia:
+  1. El `SELECT` se ejecuta sobre la conexión **envuelta**, tal como la da el pool, para que pase por `r2dbc-proxy`.
+  2. Si termina o falla: `close()` del envoltorio, como siempre.
+  3. Si se cancela con la consulta sin terminar: se desenvuelve en bucle (`Wrapped.unwrap()`) hasta
+     `PostgresqlConnection`; `cancelRequest()`; `close()` de la conexión **física**; `close()` del envoltorio, que el pool
+     invalida. Cada paso encadenado con `onErrorComplete()` para que un fallo no impida el siguiente.
 - **Motivo**: `cancelRequest()` solo envía una petición que PostgreSQL aplica de forma asíncrona. Ninguna prueba puede
   demostrar que una petición tardía no alcanzará a la sentencia siguiente; descartar la conexión quita la carrera. El coste
-  es abrir una conexión cuando un cliente corta justo durante una lectura, que dura milisegundos.
+  es abrir una conexión cuando un cliente corta justo durante una lectura.
 - **Alternativas descartadas**: devolver la conexión al pool tras `cancelRequest()` (deja la carrera);
   `statement_timeout` (no responde a la cancelación y queda fuera del alcance); solo cancelar la suscripción (incumple el
   criterio).
-- **A comprobar**: que `proxy` y `pool` se desenvuelven hasta `PostgresqlConnection` (`Wrapped.unwrap()`); que el pool
-  detecta y sustituye la conexión cerrada sin fallar la petición siguiente; que un fallo de `cancelRequest()` no impide
-  descartarla.
+- **A comprobar**: que el proxy implementa `Wrapped` y el bucle llega al driver; que cerrar la conexión física con una
+  sentencia en curso completa; que destruir después el envoltorio no falla por cerrarla dos veces; que tras varias
+  cancelaciones seguidas, con pool de tamaño 1, la adquisición siguiente funciona y `r2dbc.pool.acquired == 0`.
 - **A comprobar** (prueba determinista): otra transacción toma `LOCK TABLE chat.conversation_turn`; se lanza `recent`, se
   espera a verla en `pg_stat_activity` esperando el bloqueo, se cancela y se comprueba que desaparece **con el bloqueo aún
-  puesto** y que `r2dbc.pool.acquired == 0`. Después, 200 ciclos de cancelar y ejecutar otra sentencia sobre un pool de
-  tamaño 1: ninguna sale cancelada.
+  puesto**. Pocos ciclos bajo el bloqueo; los 200 de cancelar y reutilizar van con una consulta rápida y sin bloqueo, y se
+  vigila que el tiempo en CI quede acotado.
 - **A comprobar** (extremo a extremo): que cortar la conexión HTTP antes del primer evento SSE llega como cancelación
   hasta `recent` a través de `traceTurn`, `concatWith` y `contextWrite`. Se prueba con el mismo bloqueo y un cliente real.
 
@@ -69,7 +80,10 @@ solo está lo propio del chat.
 - **A comprobar**: que el `23505` de `promoted_case_id` llega como `DuplicateKeyException` con el traductor R2DBC de
   Spring; si no, se decide por `SQLState` y restricción, como en el patrón (punto 6).
 - **A comprobar** (concurrencia determinista): una transacción auxiliar bloquea la fila, se lanzan las dos operaciones,
-  se espera a que ambas estén en espera y se libera.
+  se espera a que ambas estén en espera y se libera. Para el mismo `caseId` sobre dos turnos distintos se bloquean las
+  **dos** filas; con una sola, la otra terminaría sin competir.
+- La restricción de `promoted_case_id` es `feedback_promoted_case_id_key`; es el respaldo si el tipo de excepción no
+  basta. `UUID.fromString(turnId)` va dentro de `Mono.defer`, para no lanzar antes de la suscripción.
 
 ## D-6. Tipos
 
@@ -95,28 +109,41 @@ solo está lo propio del chat.
   o trazas aparecerá ahora. Se cubre ejecutando las pruebas de integración **con conversación** bajo BlockHound. Si sale
   uno que no sea de una sola vez por JVM, no se añade un permiso en silencio: se para y se decide.
 
-## D-8. Observabilidad nueva frente a las trazas del chat
+## D-8. Observabilidad de consultas sin el starter de OpenTelemetry
 
-- **Hallazgo**: el chat tiene su propia canalización OpenTelemetry hacia Langfuse (`TracingConfig`), con spans raíz
-  (`setNoParent`, `Context.root()`) y `trace_id` derivado de `requestId`. `TracingConfig` acepta **cualquier** bean
-  `SpanExporter` (`ObjectProvider<SpanExporter>`), pensado para las pruebas.
-- **Decisión**: se añaden `r2dbc-proxy` y `spring-boot-starter-opentelemetry` como fija el patrón, con OTLP apagado.
-- **A comprobar**: (a) que las pruebas de trazas pasan sin cambiar sus expectativas; el `SpanExporter` en memoria de
-  `RecordedSpansConfig` podría recibir también los spans de Boot; (b) que declarar el endpoint OTLP de Boot no sustituye
-  el exportador de Langfuse; si lo hace, `TracingConfig` pasa a pedir su sustituto por nombre; (c) que las llamadas a
-  `retrieval-service`, `rerank-service`, `ml-service` y al gateway no ganan ni duplican cabeceras `traceparent`.
+- **Hallazgo**: el chat tiene su propia canalización OpenTelemetry hacia Langfuse (`TracingConfig`). Añadir
+  `spring-boot-starter-opentelemetry` choca con ella: `TracingConfig` toma **cualquier** bean `SpanExporter` (con el
+  endpoint OTLP de Boot declarado sustituiría al de Langfuse); Boot recogería el exportador en memoria de
+  `RecordedSpansConfig`, sea cual sea su calificador, y metería spans ajenos en las pruebas de trazas; y la
+  autoinstrumentación de `WebClient` añadiría `traceparent` donde `RetrievalClientConfig.propagateRequest()` ya la pone.
+- **Hallazgo** (bytecode): `R2dbcObservationAutoConfiguration` solo exige `r2dbc-proxy` y un `ObservationRegistry`, que
+  actuator ya aporta. No necesita trazador.
+- **Decisión** (el coordinador delegó la elección en la spec): se añade `r2dbc-proxy` y **no** el starter. Las consultas
+  se miden como métrica; la traza manual, `TracingConfig`, `RecordedSpansConfig` y las cabeceras salientes no se tocan.
+- **Coste**: el chat no tiene spans de consulta ni `traceId` de Boot en los logs (sí `requestId`). Es una desviación
+  declarada del punto 3 del patrón; ningún criterio de LAB-137 los pide.
+- **Alternativas descartadas**: añadir el starter y aislar el exportador con un tipo propio, ajustar `traceparent` y
+  desactivar el muestreo (toca tres configuraciones ajenas a la persistencia); migrar Langfuse al starter (reescribe el
+  trazado de LAB-64, fuera de la historia).
+- **A comprobar**: que aparece la métrica de `r2dbc.query` en `/actuator/prometheus` sin valores de parámetros; que
+  `dependency:tree` no trae el starter ni `spring-boot-opentelemetry` de forma transitiva; que las pruebas de trazas pasan
+  sin cambios.
 
 ## D-9. Pruebas
 
 - **Decisión**: `ReactivePersistenceIntegrationTestBase`, `TestDatabase`, `TestDatabaseConfiguration` y `SqlFixtures`
   copiados de `eval-service` sustituyen a `@PostgresTest` y `SharedPostgres`; la base conserva
   `shoplab.retrieval.client.base-url=http://localhost:1`. BlockHound mantiene sus dos permisos y añade el de
-  `NativePRNG$RandomIO#implNextBytes`.
+  `NativePRNG$RandomIO#implNextBytes`. `TestDatabase` conserva `max_connections=600` (muchos contextos);
+  si hiciera falta, el pool de pruebas se reduce. `ModuleSchemaMigratorFailureTests` usa `SharedPostgres` sin la
+  anotación y también pasa a `TestDatabase`. En `ChatStreamContractTests` solo cambia la forma de arrancar la base.
 
 ## D-10. Entornos y release
 
 - **Hallazgo**: `shoplab-infra` ya declara `R2DBC_URL` para `chat-service`; `eval` y `retrieval` ya tienen
   `SHOPLAB_PERSISTENCE_MODE=jdbc` en `apps/<servicio>/base/kustomization.yaml`. El compose de `helpdesk` no declara
   `R2DBC_URL` para el chat y usa la imagen `v0.6.0`. `catalog-service` sigue en JDBC (v0.2.0).
-- **Decisión**: infra → `chat-service` (release `0.7.0`) → `helpdesk`. La release del chat espera a la de catálogo
-  (orden de ADR-0041); el desarrollo y el PR de infra no esperan.
+- **Decisión** (decidido por el coordinador): infra → `chat-service` (release `0.7.0`) → `helpdesk`, sin esperar a
+  `catalog-service`: con `jdbc` fijado en `dev`, publicar no activa nada. El orden de ADR-0041 es el de activación.
+- **Hallazgo**: `make up` levanta el clúster de `dev` (chat en `jdbc`); el compose multi-repo se levanta con
+  `make up-all` (chat en `r2dbc`).

@@ -9,9 +9,12 @@ Las pruebas van con o antes de la implementación (constitución IV). La referen
 
 ## Orden de merge
 
+0. PR de la spec en `shoplab-helpdesk` (#270).
 1. `shoplab-infra` (Fase 1).
-2. `shoplab-chat-service` (Fases 2 a 7), release `0.7.0`; su merge espera a la release R2DBC de `catalog-service`.
+2. `shoplab-chat-service` (Fases 2 a 7), release `0.7.0`. No espera a `catalog-service` (decidido por el coordinador).
 3. `shoplab-helpdesk` (Fase 8).
+
+`shoplab-infra` y `shoplab-chat-service` se trabajan en un `git worktree` desde `origin/main`.
 
 ## Fase 1: `shoplab-infra` (PR propio, primero) — US6
 
@@ -19,13 +22,13 @@ Las pruebas van con o antes de la implementación (constitución IV). La referen
 
 ## Fase 2: `shoplab-chat-service`, base (bloquea el resto)
 
-- [ ] T002 En `shoplab-chat-service/pom.xml`, añadir las dependencias y la fijación `scram` 3.3 del punto 3 del patrón (más `spring-boot-testcontainers`, `testcontainers-r2dbc` y lo que use la base de pruebas de `shoplab-eval-service/pom.xml`); en el mismo paso, T003.
-- [ ] T003 Crear `shoplab-chat-service/src/main/java/com/shoplab/chat/infrastructure/out/persistence/jdbc/JdbcPersistenceConfig.java` (`DataSource` solo en `jdbc`) y cambiar `shoplab-chat-service/src/main/java/com/shoplab/chat/shared/config/DatabaseConfig.java` para migrar con un `DriverManagerDataSource` que no es bean.
-- [ ] T004 Añadir `spring.r2dbc.*` (`search_path` `chat,public`, pool del patrón), readiness `readinessState,r2dbc` y OTLP apagado en `shoplab-chat-service/src/main/resources/application.yml`, sin declarar el endpoint de trazas.
-- [ ] T005 Crear `shoplab-chat-service/src/main/java/com/shoplab/chat/config/PersistenceProperties.java` (`jdbc|r2dbc`, por defecto `r2dbc`, falla nombrando la propiedad, escribe el modo al arrancar) y registrarla en `shoplab-chat-service/src/main/java/com/shoplab/chat/config/ChatConfig.java`.
+- [ ] T002 En `shoplab-chat-service/pom.xml`, añadir las dependencias y la fijación `scram` 3.3 del punto 3 del patrón **sin** `spring-boot-starter-opentelemetry` (research D-8), más `spring-boot-testcontainers` y `testcontainers-r2dbc`; `opentelemetry-sdk-testing` ya está declarado. En el mismo paso, T003.
+- [ ] T003 Crear `shoplab-chat-service/src/main/java/com/shoplab/chat/infrastructure/out/persistence/jdbc/JdbcPersistenceConfig.java` (`DataSource` solo en `jdbc`) y cambiar `shoplab-chat-service/src/main/java/com/shoplab/chat/shared/config/DatabaseConfig.java` para migrar con un `DriverManagerDataSource` que no es bean, con `@EnableConfigurationProperties(DataSourceProperties.class)` (la autoconfiguración del `DataSource` se apaga al haber `ConnectionFactory`).
+- [ ] T004 Añadir `spring.r2dbc.*` (`search_path` `chat,public`, pool del patrón), y readiness `readinessState,r2dbc` en `shoplab-chat-service/src/main/resources/application.yml`.
+- [ ] T005 Crear `shoplab-chat-service/src/main/java/com/shoplab/chat/config/PersistenceProperties.java` (`jdbc|r2dbc`, por defecto `r2dbc`) y, en `shoplab-chat-service/src/main/java/com/shoplab/chat/config/ChatConfig.java`, copiar de `EvalConfig` el `BeanFactoryPostProcessor persistenceModeValidator` (un valor inválido falla nombrando la propiedad antes que la falta de beans) y el `ApplicationRunner` que escribe el modo en el log.
 - [ ] T006 Mover `JdbcConversationMemoryAdapter` y `JdbcFeedbackAdapter` (y sus pruebas) a `shoplab-chat-service/src/main/java/com/shoplab/chat/infrastructure/out/persistence/jdbc/`, condicionados a `jdbc`, sin cambiar su comportamiento.
-- [ ] T007 Crear en `shoplab-chat-service/src/test/java/com/shoplab/chat/support/` `ReactivePersistenceIntegrationTestBase`, `TestDatabase`, `TestDatabaseConfiguration` y `SqlFixtures` (research D-9), conservando `shoplab.retrieval.client.base-url=http://localhost:1`; sustituir `@PostgresTest` en todas las clases de `shoplab-chat-service/src/test/java/com/shoplab/chat/` y borrar `support/support/`; hasta T017 la base fija `shoplab.persistence.mode=jdbc`.
-- [ ] T008 Cambiar `JdbcTemplate` por `SqlFixtures` en `ChatCitationsIntegrationTests`, `ChatFeedbackIntegrationTests`, `ChatMemoryDisabledIntegrationTests`, `ChatMemoryIntegrationTests`, `RagAnsweringIntegrationTests`, `RagConfigurationIntegrationTests` y `TurnTraceIntegrationTests` de `shoplab-chat-service/src/test/java/com/shoplab/chat/`; las pruebas del adaptador JDBC se quedan con `JdbcTemplate` en modo `jdbc`.
+- [ ] T007 Crear en `shoplab-chat-service/src/test/java/com/shoplab/chat/support/` `ReactivePersistenceIntegrationTestBase`, `TestDatabase`, `TestDatabaseConfiguration` y `SqlFixtures` (research D-9), conservando `shoplab.retrieval.client.base-url=http://localhost:1`; sustituir `@PostgresTest` en las 33 clases de `shoplab-chat-service/src/test/java/com/shoplab/chat/` (en `ChatStreamContractTests` solo eso) y el uso de `SharedPostgres` en `shoplab-chat-service/src/test/java/com/shoplab/chat/shared/infrastructure/out/database/ModuleSchemaMigratorFailureTests.java`; borrar `shoplab-chat-service/src/test/java/com/shoplab/chat/support/support/`. `TestDatabase` conserva `max_connections=600`. Hasta T017 la base fija `shoplab.persistence.mode=jdbc`.
+- [ ] T008 Cambiar `JdbcTemplate` por `SqlFixtures` en `ChatCitationsIntegrationTests`, `ChatFeedbackIntegrationTests`, `ChatMemoryDisabledIntegrationTests`, `ChatMemoryIntegrationTests`, `RagAnsweringIntegrationTests`, `RagConfigurationIntegrationTests` y `TurnTraceIntegrationTests` de `shoplab-chat-service/src/test/java/com/shoplab/chat/`; las pruebas del adaptador JDBC se quedan con `JdbcTemplate` en modo `jdbc`. `ChatMemoryIntegrationTests` además construye `new JdbcConversationMemoryAdapter(jdbc)`: se mantiene hasta T017.
 
 **Checkpoint**: `./mvnw verify` en verde; el servicio aún funciona solo en `jdbc` (la base de pruebas fija ese modo hasta T017).
 
@@ -40,35 +43,35 @@ Las pruebas van con o antes de la implementación (constitución IV). La referen
 
 **Prueba independiente**: con la tabla bloqueada, cortar la petición y ver desaparecer la consulta en `pg_stat_activity`.
 
-- [ ] T011 [US2] Escribir en `shoplab-chat-service/src/test/java/com/shoplab/chat/persistence/MemoryReadCancellationTests.java` la prueba determinista y los 200 ciclos con pool de tamaño 1 de research D-3 (A comprobar).
-- [ ] T012 [US2] Implementar en `shoplab-chat-service/src/main/java/com/shoplab/chat/infrastructure/out/persistence/r2dbc/R2dbcConversationMemoryAdapter.java` la cancelación de research D-3: `usingWhen`, desenvolver hasta `PostgresqlConnection`, `cancelRequest()`, cerrar la conexión física aunque falle y devolver al pool.
-- [ ] T013 [US2] Escribir `shoplab-chat-service/src/test/java/com/shoplab/chat/ChatCancellationIntegrationTests.java`: corte HTTP antes del primer evento (llega a `recent`), corte a media respuesta (no se guarda turno), respuesta registrada una vez como `cancelled` y sin fallo de memoria (A comprobar).
+- [ ] T011 [US2] Escribir en `shoplab-chat-service/src/test/java/com/shoplab/chat/persistence/MemoryReadCancellationTests.java` las pruebas de research D-3 (A comprobar): pocos ciclos bajo `LOCK TABLE` mirando `pg_stat_activity`; 200 ciclos rápidos con pool de tamaño 1; varias cancelaciones seguidas sin fallar la adquisición siguiente; `r2dbc.pool.acquired == 0` con Awaitility; y la consulta sigue pasando por `r2dbc-proxy`.
+- [ ] T012 [US2] Implementar en `shoplab-chat-service/src/main/java/com/shoplab/chat/infrastructure/out/persistence/r2dbc/R2dbcConversationMemoryAdapter.java` la secuencia de research D-3: `connectionFactory.create()` con `Mono.usingWhen`; `SELECT` sobre la conexión envuelta; al cancelar, desenvolver en bucle (`PooledConnection` → proxy → `PostgresqlConnection`), `cancelRequest()`, `close()` físico y `close()` del envoltorio (el pool lo invalida), cada paso con `onErrorComplete()`.
+- [ ] T013 [US2] Escribir `shoplab-chat-service/src/test/java/com/shoplab/chat/ChatCancellationIntegrationTests.java`: corte HTTP antes del primer evento (llega a `recent`), corte a media respuesta (no se guarda turno), respuesta registrada una vez como `cancelled` en métricas y en la traza de Langfuse (`langfuse.trace.metadata.result`, con `RecordedSpansConfig`) y `shoplab_chat_memory_failures_total` sin incremento (A comprobar).
 
 ## Fase 5: `shoplab-chat-service`, US3 feedback (P1)
 
 **Prueba independiente**: dobles envíos y promociones simultáneas en los dos modos.
 
-- [ ] T014 [US3] Crear la batería de `FeedbackStorePort` en `shoplab-chat-service/src/test/java/com/shoplab/chat/infrastructure/out/persistence/`: los casos de `JdbcFeedbackAdapterTests`, rollback y cancelación con `r2dbc.pool.acquired == 0`, concurrencia determinista (research D-5) de los escenarios 1 a 3 de US3, `caseId` duplicado (A comprobar) y prueba cruzada.
-- [ ] T015 [US3] Sacar el cálculo de totales y del siguiente `G<NNN>` del adaptador JDBC a `shoplab-chat-service/src/main/java/com/shoplab/chat/infrastructure/out/persistence/FeedbackListingSupport.java` y usarlo en `persistence/jdbc/JdbcFeedbackAdapter.java`.
-- [ ] T016 [US3] Crear `shoplab-chat-service/src/main/java/com/shoplab/chat/infrastructure/out/persistence/r2dbc/R2dbcFeedbackAdapter.java`: mismo SQL y bloqueos, `TransactionalOperator` en `upsert` y `promote`, `list` sin transacción, traducción fuera de la transacción según el [contrato](contracts/persistence-contract.md).
+- [ ] T014 [US3] Crear la batería de `FeedbackStorePort` en `shoplab-chat-service/src/test/java/com/shoplab/chat/infrastructure/out/persistence/`: los casos de `JdbcFeedbackAdapterTests`, rollback y cancelación con `r2dbc.pool.acquired == 0`, concurrencia determinista (research D-5) de los escenarios 1 a 3 de US3 (el 3 bloquea las dos filas), `caseId` duplicado (A comprobar) y prueba cruzada.
+- [ ] T015 [US3] Sacar el cálculo de totales y del siguiente `G<NNN>` del adaptador JDBC a `shoplab-chat-service/src/main/java/com/shoplab/chat/infrastructure/out/persistence/FeedbackListingSupport.java` y usarlo en `shoplab-chat-service/src/main/java/com/shoplab/chat/infrastructure/out/persistence/jdbc/JdbcFeedbackAdapter.java`.
+- [ ] T016 [US3] Crear `shoplab-chat-service/src/main/java/com/shoplab/chat/infrastructure/out/persistence/r2dbc/R2dbcFeedbackAdapter.java`: mismo SQL y bloqueos, `TransactionalOperator` en `upsert` y `promote`, `list` sin transacción, traducción fuera de la transacción según el [contrato](contracts/persistence-contract.md); `UUID.fromString` dentro de `Mono.defer`; respaldo por la restricción `feedback_promoted_case_id_key`.
 
 ## Fase 6: `shoplab-chat-service`, US4 modos y US5 guardas (P1)
 
-- [ ] T017 [P] [US4] Crear en `shoplab-chat-service/src/test/java/com/shoplab/chat/persistence/` las pruebas de modo, arranque con valor inválido, ausencia de `DataSource` en `r2dbc`, Flyway antes del pool, readiness con base apagada en los dos modos y métricas `r2dbc.pool.*` (copiar de `shoplab-eval-service`); quitar la fijación de `jdbc` puesta en T007.
-- [ ] T018 [P] [US5] Copiar las reglas y fixtures de persistencia a `shoplab-chat-service/src/test/java/com/shoplab/chat/architecture/persistence/`, con las exclusiones del punto 8 del patrón y la prohibición de `Schedulers` en `..persistence.r2dbc..`.
-- [ ] T019 [US5] Añadir `NativePRNG$RandomIO#implNextBytes` en `shoplab-chat-service/src/test/java/com/shoplab/chat/blockhound/HelpdeskBlockHoundIntegration.java`, crear `blockhound/PersistenceNonBlockingTests.java` y ejecutar las pruebas con conversación en `r2dbc` (research D-7); ante un bloqueo nuevo no de una sola vez por JVM, parar y preguntar.
-- [ ] T020 [US5] Comprobar research D-8 en `shoplab-chat-service/src/test/java/com/shoplab/chat/persistence/QueryTracingTests.java`: span `r2dbc.query` sin parámetros, trazas de Langfuse iguales con el endpoint OTLP sin declarar y declarado, y sin cabeceras `traceparent` nuevas en las llamadas salientes; solo si falla lo segundo, cualificar el `SpanExporter` en `src/main/java/com/shoplab/chat/config/TracingConfig.java` y `support/RecordedSpansConfig.java`.
-- [ ] T021 [US1] Añadir en `shoplab-chat-service/src/test/java/com/shoplab/chat/ChatStreamModeEquivalenceTests.java` la comparación byte a byte entre `jdbc` y `r2dbc` con `conversationId`, sustituyendo solo `turnId`; `ChatStreamContractTests` y `golden-stream.txt` sin cambios.
+- [ ] T017 [P] [US4] Crear en `shoplab-chat-service/src/test/java/com/shoplab/chat/persistence/` las pruebas de modo, arranque con valor inválido, ausencia de `DataSource` en `r2dbc`, Flyway antes del pool, readiness con base apagada en los dos modos y métricas `r2dbc.pool.*` (copiar de `shoplab-eval-service`); quitar la fijación de `jdbc` puesta en T007 y cambiar en `shoplab-chat-service/src/test/java/com/shoplab/chat/ChatMemoryIntegrationTests.java` el adaptador JDBC construido a mano por `R2dbcConversationMemoryAdapter`.
+- [ ] T018 [P] [US5] Copiar las reglas y fixtures de persistencia a `shoplab-chat-service/src/test/java/com/shoplab/chat/architecture/persistence/`, con las exclusiones del punto 8 del patrón. Como no hay reglas de LAB-111, añadir ahí mismo, con su fixture, la prohibición de `Schedulers` en `..persistence.r2dbc..` y la de depender de `..persistence.jdbc..` desde fuera de ese paquete.
+- [ ] T019 [US5] Añadir `NativePRNG$RandomIO#implNextBytes` en `shoplab-chat-service/src/test/java/com/shoplab/chat/blockhound/HelpdeskBlockHoundIntegration.java`, crear `shoplab-chat-service/src/test/java/com/shoplab/chat/blockhound/PersistenceNonBlockingTests.java` y ejecutar las pruebas con conversación en `r2dbc` (research D-7); ante un bloqueo nuevo no de una sola vez por JVM, parar y preguntar.
+- [ ] T020 [US5] Comprobar research D-8 en `shoplab-chat-service/src/test/java/com/shoplab/chat/persistence/QueryObservationTests.java`: métrica de `r2dbc.query` en `/actuator/prometheus` sin valores de parámetros, sin starter de OpenTelemetry en `dependency:tree`, y las pruebas de trazas y de cabeceras salientes pasan sin cambios. No tocar `TracingConfig`, `RecordedSpansConfig` ni `RetrievalClientConfig`.
+- [ ] T021 [US1] Añadir en `shoplab-chat-service/src/test/java/com/shoplab/chat/ChatStreamModeEquivalenceTests.java` la comparación byte a byte entre `jdbc` y `r2dbc` con `conversationId`, sustituyendo solo `turnId`, con un segundo turno (lee historial), `sources`, `token` y `done`, y el error al guardar (`SLHD_CHAT_00006`); `golden-stream.txt` y las aserciones de `ChatStreamContractTests` sin cambios.
 
 ## Fase 7: `shoplab-chat-service`, cierre
 
-- [ ] T022 [P] Documentar modos, variables, cancelación y vuelta atrás en `shoplab-chat-service/README.md`.
-- [ ] T023 Ejecutar `./mvnw -B -ntp verify` y los `diff` vacíos de [quickstart.md](quickstart.md); Trivy sin HIGH/CRITICAL. PR `feat(persistence): [LAB-137] keep conversation memory and feedback with R2DBC` en `shoplab-chat-service`; no fusionar antes de la release R2DBC de `catalog-service` ni sin T001 fusionada.
+- [ ] T022 [P] Documentar modos, variables, cancelación y vuelta atrás en `shoplab-chat-service/README.md`, incluido que readiness depende de `R2DBC_URL` en los dos modos y no vigila el pool JDBC.
+- [ ] T023 Ejecutar `./mvnw -B -ntp verify` y los `diff` vacíos de [quickstart.md](quickstart.md); Trivy sin HIGH/CRITICAL; anotar en `shoplab-helpdesk/specs/LAB-137-chat-service-r2dbc/validation.md` el resultado de cada **A comprobar** (D-3, D-5, D-6, D-7, D-8), `verify` y `dependency:tree`. PR `feat(persistence): [LAB-137] keep conversation memory and feedback with R2DBC` en `shoplab-chat-service`; no fusionar sin T001 fusionada.
 
 ## Fase 8: `shoplab-helpdesk` (tras la release del chat) — US6
 
 - [ ] T024 [US6] En `shoplab-helpdesk/infra/docker-compose.yml`, subir la imagen de `chat-service` a la release y añadir `R2DBC_URL: r2dbc:postgresql://postgres:5432/chat`.
-- [ ] T025 [US6] Ejecutar `make up` desde `shoplab-helpdesk/Makefile` y los pasos locales de [quickstart.md](quickstart.md); anotar el resultado en `shoplab-helpdesk/specs/LAB-137-chat-service-r2dbc/validation.md`.
+- [ ] T025 [US6] Desde `shoplab-helpdesk/Makefile`: `make up` (clúster, chat en `jdbc`) y `make up-all` (compose, chat en `r2dbc`), con los pasos de [quickstart.md](quickstart.md); añadir el resultado a `shoplab-helpdesk/specs/LAB-137-chat-service-r2dbc/validation.md`.
 - [ ] T026 [US6] Generar `shoplab-helpdesk/specs/LAB-137-chat-service-r2dbc/requests.http` solo si algún endpoint cambió; no está previsto, así que basta decirlo en `validation.md`. PR `chore(compose): [LAB-137] run chat-service with r2dbc locally`.
 
 ## Dependencias
