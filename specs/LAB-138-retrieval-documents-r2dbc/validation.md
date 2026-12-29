@@ -4,11 +4,11 @@ Evidencia por criterio de aceptación. Lo que **no** está verificado figura en 
 
 | Repositorio | PR | Estado |
 |---|---|---|
-| `shoplab-infra` | #74 `chore(retrieval): [LAB-138] pin retrieval-service to jdbc mode in dev before r2dbc release` | abierto |
-| `shoplab-retrieval-service` | #33 `feat(persistence): [LAB-138] migrate document, chunk, lock and catalog sync adapters to r2dbc` | borrador hasta que el coordinador lo indique |
-| `shoplab-helpdesk` | este PR | **borrador, no fusionable** hasta que se publique la release de retrieval-service y el compose suba `RETRIEVAL_IMAGE` en el mismo commit (sección 8) |
+| `shoplab-infra` | #74 `chore(retrieval): [LAB-138] pin retrieval-service to jdbc mode in dev before r2dbc release` | fusionado (2026-12-29) |
+| `shoplab-retrieval-service` | #33 `feat(persistence): [LAB-138] migrate document, chunk, lock and catalog sync adapters to r2dbc` | fusionado (2026-12-29); release `v0.6.0` publicada (release-please #34) |
+| `shoplab-helpdesk` | este PR | borrador; `RETRIEVAL_IMAGE` ya sube a `v0.6.0` en el mismo commit que `R2DBC_URL`; pendiente lo de la sección 8 |
 
-Orden de fusión: **infra → retrieval-service (y su PR de release de release-please) → helpdesk**.
+Orden de fusión: **infra → retrieval-service (y su PR de release de release-please) → helpdesk**. Los dos primeros ya están hechos.
 
 ## 1. Línea base y resultado final (`shoplab-retrieval-service`)
 
@@ -109,7 +109,7 @@ fijado por `shoplab-infra#74`, el servicio sigue usando JDBC para escribir, pero
 
 - `make up` (clúster) permanece en modo `jdbc` hasta LAB-142.
 - `make up-all` (`docker compose`): `R2DBC_URL`, `SHOPLAB_PERSISTENCE_MODE: ${SHOPLAB_RETRIEVAL_PERSISTENCE_MODE:-r2dbc}` y el bump de
-  `RETRIEVAL_IMAGE` van **en el mismo commit** (la imagen `v0.5.1` ignora `R2DBC_URL`). Para volver a JDBC en local:
+  `RETRIEVAL_IMAGE` (ahora `v0.6.0`, la primera release con R2DBC) van **en el mismo commit** (la imagen `v0.5.1` ignora `R2DBC_URL`). Para volver a JDBC en local:
   `SHOPLAB_RETRIEVAL_PERSISTENCE_MODE=jdbc make up-all`.
 
 ## 7. Alcance
@@ -118,10 +118,14 @@ No se tocaron `shoplab-contracts`, `frontend/` ni migraciones Flyway. No hay end
 
 ## 8. No verificado / pendiente
 
-- [ ] **T025/SC-006**: `make up-all` con Ollama y `bge-m3` en modo `r2dbc` (subir, indexar y listar documentos en la pantalla LAB-25). **No comprobado**: se hará con la imagen real tras la release; hoy el compose conserva `RETRIEVAL_IMAGE` en `v0.5.1`, que ignora `R2DBC_URL`.
-- [ ] Imagen publicada: el `RETRIEVAL_IMAGE` del compose solo puede apuntar a un tag existente, que aparece al fusionar #33 y su PR de release.
-- [ ] CI de GitHub Actions sobre los tres PR (retrieval #33 y infra #74 en verde; helpdesk #269 a revisar tras este commit).
-- [ ] `readiness` de `dev` y fijación de `jdbc` aplicada en el clúster (`shoplab-infra#74`).
-- [ ] Incidente de pruebas: una prueba de contexto real del arriendo se conectó por error a `localhost:5432/retrieval` del PostgreSQL local del usuario
-  (3 ejecuciones; Flyway sin migraciones nuevas, posible indexado de arranque y una fila temporal `r2lock-closing-test` liberada al cerrar). Corregido: la prueba
-  pasa ahora la URL del contenedor por argumentos de línea de comandos y comprueba `current_database()`. No se inspeccionó esa base después.
+- [ ] **T025/SC-006**: `make up-all` con Ollama y `bge-m3` en modo `r2dbc` (subir, indexar y listar documentos en la pantalla LAB-25), ahora con la imagen real `v0.6.0`. **No comprobado**: lo ejecutará el usuario o con su permiso.
+- [x] Imagen publicada: `retrieval-service` `v0.6.0` (release-please #34, 2026-12-29); el compose la usa por defecto.
+- [ ] `compose-images` (compara el compose con las versiones que `shoplab-infra` declara para `dev`): `dev` declara todavía `retrieval-service` `v0.5.1`
+  (`apps/retrieval-service/overlays/dev/kustomization.yaml`; ya fija `SHOPLAB_PERSISTENCE_MODE=jdbc`, así que subirla a `v0.6.0` es segura) y `eval-service` `v0.2.0`
+  frente a `v0.1.1` en el compose (lo corrige helpdesk#268, LAB-136). Mientras tanto la comprobación falla.
+- [x] CI de GitHub Actions: retrieval #33 (verify + Qodana) e infra #74 en verde; helpdesk #269 salvo `compose-images` (punto anterior).
+- [ ] `readiness` de `dev` con `r2dbc` y fijación de `jdbc` aplicada en el clúster (`shoplab-infra#74` ya fusionado; falta comprobarlo desplegado).
+- [x] Incidente de pruebas (corregido, no inspeccionado): una prueba de contexto real del arriendo se conectó por error a `localhost:5432/retrieval` del PostgreSQL local del usuario
+  (3 ejecuciones; Flyway sin migraciones nuevas, posible indexado de arranque y una fila temporal `r2lock-closing-test` liberada al cerrar). La prueba pasa ahora la URL del
+  contenedor por argumentos de línea de comandos, comprueba el puerto mapeado, el `jdbcUrl` real y `current_database()`. Esa base no se inspeccionó después: conviene que el usuario
+  compruebe `retrieval.flyway_schema_history`, `retrieval.document` (`indexed_at` reciente) e `retrieval.indexing_lock`.
