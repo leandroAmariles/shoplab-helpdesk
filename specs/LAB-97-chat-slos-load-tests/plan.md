@@ -20,9 +20,9 @@ Siguiendo las decisiones del coordinador, el trabajo se reparte en **dos reposit
 
 ## Technical Context
 
-**Language/Version**: JavaScript ES6 para k6 (`grafana/k6:0.57.0`), Bash (envoltorios y limpieza de resultados), JSON (dashboard Grafana `schemaVersion: 41`, corpus `prompts.json`, `summary.json`), YAML (Kustomize, `PrometheusRule`, `promtool` tests), Markdown (documentación de capacidad y reportes).
+**Language/Version**: JavaScript ES6 para k6 (`grafana/k6:1.1.0`), Bash (envoltorios y limpieza de resultados), JSON (dashboard Grafana `schemaVersion: 41`, corpus `prompts.json`, `summary.json`), YAML (Kustomize, `PrometheusRule`, `promtool` tests), Markdown (documentación de capacidad y reportes).
 
-**Primary Dependencies**: `grafana/k6:0.57.0` (imagen Docker con versión fija o binario local k6), `kube-prometheus-stack` (Prometheus + Alertmanager + Grafana opcional en `dev`), `promtool` `3.15.0` y `yq` `4.53.6` (fijados en `shoplab-infra/versions.env`), `kubectl` / `kustomize`, `python3` / `jq` para agregación de resultados, PostgreSQL (`psql` en contenedor o host para limpieza acotada de `multi-turn`).
+**Primary Dependencies**: `grafana/k6:1.1.0` (imagen Docker línea 1.x con versión fija o binario local k6), `kube-prometheus-stack` (Prometheus + Alertmanager + Grafana opcional en `dev`), `promtool` `3.15.0` y `yq` `4.53.6` (fijados en `shoplab-infra/versions.env`), `kubectl` / `kustomize`, `python3` / `jq` para agregación de resultados, PostgreSQL (`psql` en contenedor o host para limpieza acotada de `multi-turn`).
 
 **Storage**: archivos por ejecución en disco (`load-tests/results/runs/<run-id>/`, ignorado en git) y corridas de referencia curadas en git (`load-tests/results/reference/<fecha>-<perfil>/`); series existentes en Prometheus (`6h` sin PVC en `dev`, `15d` en compose). Sin cambios de esquema de base de datos ni nuevos volúmenes.
 
@@ -30,7 +30,7 @@ Siguiendo las decisiones del coordinador, el trabajo se reparte en **dos reposit
 - `shoplab-helpdesk`: `bash infra/observability/check-dashboards.sh`, `kubectl kustomize infra/observability` (6 ConfigMaps), validación estática de `load-tests/k6/prompts.json` y `bash -n load-tests/scripts/*.sh`, más pruebas en vivo con `make load-test` contra `make up OPTIONAL_COMPONENTS=grafana`.
 - `shoplab-infra`: `make check` (`kustomize`, `kubeconform`, `policies`, `prom-rules` ejecutando `promtool check rules` y `promtool test rules` sobre `service-down.test.yaml` y `chat-slos.test.yaml`).
 
-**Target Platform**: clúster k3s local de `dev` (`make up`, observabilidad con `OPTIONAL_COMPONENTS=grafana`, ingreso en `http://shoplab.localtest.me:8080`) y, de forma opcional, Docker Compose (`make up-all`, `http://localhost:8080`).
+**Target Platform**: clúster k3s local de `dev` (`make up`, observabilidad con `OPTIONAL_COMPONENTS=grafana`, ingreso en `http://shoplab.localtest.me:8080`) y, de forma opcional, Docker Compose (`make up-all` + `--profile observability` para Prometheus; sin alertas `PrometheusRule` en compose).
 
 **Project Type**: observabilidad, alertas como código, pruebas de carga y documentación de capacidad.
 
@@ -110,8 +110,9 @@ specs/LAB-97-chat-slos-load-tests/
 
 ## Pull requests y orden de merge
 
-1. **PR 1 — `shoplab-helpdesk` (implementación inicial: dashboard, suite k6 y plantilla/análisis de capacidad)**:
-   - Al fusionar en `main`, Argo CD (`shoplab-observability`) sincroniza `ShopLab · Chat SLOs` automáticamente al clúster `dev` y `make load-test` queda disponible para las pruebas contra el clúster.
+1. **PR 1 — `shoplab-helpdesk` (implementación inicial: dashboard, suite k6 verificada con `smoke` local y plantilla/análisis de capacidad)**:
+   - Antes de abrir/fusionar el PR 1, ejecutar un `make load-test LOAD_PROFILE=smoke` real contra `make up` (no depende de `shoplab-infra`) para validar de punta a punta k6, SSE, espera de scrape y `summary.json`.
+   - Al fusionar en `main`, Argo CD (`shoplab-observability`) sincroniza `ShopLab · Chat SLOs` automáticamente al clúster `dev` y `make load-test` queda disponible para las pruebas completas.
 2. **PR 2 — `shoplab-infra` (alertas `PrometheusRule/chat-slos`, `prom-rules.sh` multi-regla y `rules-tests/chat-slos.test.yaml`)**:
    - Se fusiona después de PR 1 para que el dashboard `ShopLab · Chat SLOs` citado en las anotaciones de alerta ya exista en Grafana (técnicamente las métricas ya están en `dev` desde LAB-65).
 3. **Verificación en `dev` (`make up OPTIONAL_COMPONENTS=grafana`) y cierre de capacidad**:
@@ -120,9 +121,10 @@ specs/LAB-97-chat-slos-load-tests/
 
 ## Riesgos
 
-- **Calibración dependiente del hardware (`A comprobar`)**: en máquinas solo con CPU, `llama3.2:3b` puede superar `4 s` de TTFT o `20 s` por turno con 2+ VUs; en equipos con GPU NVIDIA los tiempos serán mucho menores. Mitigación: los umbrales nacen marcados como `A comprobar` y la fase de verificación en `dev` prevé explícitamente su calibración documentada.
-- **Saturación de Ollama o memoria del nodo Floci (`8,8 GiB`, LAB-150)**: con `OPTIONAL_COMPONENTS=grafana` el nodo en reposo ronda el ~80 % de memoria asignable. Mitigación: no activar Langfuse a la vez durante la prueba de carga, acotar `MAX_VUS=6` y aplicar `abortOnFail` en k6.
-- **Resolución de `shoplab.localtest.me` desde Docker en Windows/Linux**: `localtest.me` apunta a `127.0.0.1`. Mitigación: `--add-host=shoplab.localtest.me:host-gateway` en `run-chat-load.sh` y verificación explícita en `quickstart.md` §3.
+- **Calibración dependiente del hardware (`A comprobar`) y techo de 30 s en Micrometer**: en máquinas solo con CPU, `llama3.2:3b` puede superar `4 s` de TTFT o `20 s` por turno con 2+ VUs; en equipos con GPU NVIDIA los tiempos serán mucho menores. Mitigación: los umbrales nacen marcados como `A comprobar`, la fase de verificación prevé su calibración documentada y se respeta el techo de `30 s` de los histogramas por defecto de Micrometer (paneles/alertas `<= 28 s`, mientras k6 mide sin tope en cliente).
+- **Saturación de Ollama o memoria del nodo Floci (`8,8 GiB`, LAB-150)**: con `OPTIONAL_COMPONENTS=grafana` el nodo en reposo ronda el ~80 % de memoria asignable. Mitigación: no activar Langfuse a la vez durante la prueba de carga, acotar `MAX_VUS=6`, aplicar `abortOnFail` en k6 y asegurar la limpieza en `trap` incluso tras aborto.
+- **Resolución de `shoplab.localtest.me` desde Docker en Windows/macOS vs Linux**: `localtest.me` y `localhost` apuntan a `127.0.0.1` dentro del contenedor. Mitigación: `--add-host=shoplab.localtest.me:host-gateway` para Docker Desktop (Windows/macOS, **A comprobar** en `quickstart.md` §4), `http://host.docker.internal:8080` en `compose`, y `--network host` o `K6_RUNNER=local` en Linux nativo (donde `kubectl port-forward` escucha en `127.0.0.1`).
+- **Argo CD `selfHeal: true` y verificación de alertas**: editar `PrometheusRule/chat-slos` o apagar pods se revierte solo. Mitigación: `promtool test rules` cubre las 4 reglas reales y la verificación en vivo en `dev` usa una `PrometheusRule` temporal independiente (`chat-slos-smoke-test`) no gestionada por Argo CD.
 - **Drift de `prom-rules.sh` con múltiples `PrometheusRule`**: mitigado con la fusión explícita `ireduce ({}; . *+ $item)` sobre `yq` `4.53.6` verificada por `make check` en `shoplab-infra`.
 
 ## Complexity Tracking

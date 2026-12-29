@@ -15,7 +15,9 @@ Notas sobre las fórmulas:
 
 - **Guarda de tráfico mínimo en las 4 alertas**: `>= 5` eventos en la ventana (`increase(...[5m]) >= 5` o `[15m] >= 5`) para evitar ruido de muestra pequeña, `NaN` en reposo y el comportamiento inicial de `increase()` (LAB-65 D6).
 - **Retención en `dev`**: todas las ventanas (`5m` y `15m`) están muy por debajo de la retención de `6h` de Prometheus en `dev`.
-- **Dashboard portable (compose y `dev`)**: en `chat-slos.json` las consultas **no fijan `namespace="shoplab-dev"`** para que funcionen igual en Docker Compose (`--profile observability`, sin etiqueta `namespace`) y en el clúster `dev` (un solo `chat-service` y un solo `litellm`). Las alertas `PrometheusRule` de `shoplab-infra` sí acotan `namespace="shoplab-dev"`, coherente con `ServiceDown`.
+- **Techo de 30 s del histograma de Micrometer**: `publishPercentileHistogram()` fija por defecto un cubo finito máximo de `30 s` (`le="30.0"`). Ningún umbral de Prometheus o Grafana debe superar `30 s` (el umbral rojo del panel 3 se fija en `>= 28 s`, no `35 s`); si el hardware local superara `30 s`, k6 lo reportará con precisión en cliente, pero elevar el techo de Prometheus requeriría modificar `shoplab-chat-service` (fuera de alcance).
+- **Matiz del denominador de coste**: `shoplab_chat_turns_total` incluye `small_talk`/`no_context` (coste `0`, diluyen ligeramente la media) y excluye turnos fallidos que consumieron tokens antes de fallar; aceptado como coste de referencia sin tocar `chat-service`.
+- **Dashboard portable (compose y `dev`)**: en `chat-slos.json` las consultas **no fijan `namespace="shoplab-dev"`** para que funcionen igual en Docker Compose (`--profile observability`, sin etiqueta `namespace`) y en el clúster `dev` (un solo `chat-service` y un solo `litellm`). Las alertas `PrometheusRule` de `shoplab-infra` sí acotan `namespace="shoplab-dev"`, coherente con `ServiceDown`. En compose no hay alertas (`ALERTS` devuelve `0`).
 
 ## 2. Paneles del dashboard `ShopLab · Chat SLOs` (`chat-slos.json`)
 
@@ -23,13 +25,13 @@ Notas sobre las fórmulas:
 |---|---|---|---|---|
 | 1 | Alertas SLO activas | `stat` | `count(ALERTS{alertname=~"Chat.*SLOBreach",alertstate="firing"}) or vector(0)` | `short` (`0` verde, `>= 1` rojo) |
 | 2 | TTFT p95 actual (5m) | `stat` | `histogram_quantile(0.95, sum by (le) (rate(shoplab_chat_first_token_seconds_bucket[5m])))` | `s` (`< 4` verde, `>= 4` amarillo, `>= 8` rojo) |
-| 3 | Latencia p95 por turno (5m) | `stat` | `histogram_quantile(0.95, sum by (le) (rate(shoplab_chat_response_seconds_bucket{outcome="completed"}[5m])))` | `s` (`< 20` verde, `>= 20` amarillo, `>= 35` rojo) |
+| 3 | Latencia p95 por turno (5m) | `stat` | `histogram_quantile(0.95, sum by (le) (rate(shoplab_chat_response_seconds_bucket{outcome="completed"}[5m])))` | `s` (`< 20` verde, `>= 20` amarillo, `>= 28` rojo; techo histograma Micrometer `30 s`) |
 | 4 | Tasa de error actual (5m) | `stat` | `(sum(rate(shoplab_chat_response_seconds_count{outcome="error"}[5m])) or vector(0)) / (sum(rate(shoplab_chat_response_seconds_count{outcome!="cancelled"}[5m])) > 0)` | `percentunit` (`< 0.02` verde, `>= 0.02` rojo) |
-| 5 | Coste medio por conversación (`N = 3`, 15m) | `stat` | `3 * (sum(increase(litellm_spend_metric_total{api_key_alias=~"chat-.*"}[15m])) / (sum(increase(shoplab_chat_turns_total[15m])) > 0))` | `currencyUSD` (`< 0.005` verde, `>= 0.005` rojo) |
+| 5 | Coste medio por conversación (`N = 3`, 15m) | `stat` | `3 * (sum(increase(litellm_spend_metric_total{api_key_alias=~"chat-.*"}[15m])) / (sum(increase(shoplab_chat_turns_total[15m])) > 0))` | `currencyUSD`, `decimals: 4` (`< 0.005` verde, `>= 0.005` rojo) |
 | 6 | Serie temporal TTFT (p50 y p95) vs SLO | `timeseries` | `histogram_quantile(0.50, ...)` y `histogram_quantile(0.95, ...)` sobre `shoplab_chat_first_token_seconds_bucket[5m]` | `s`, línea de umbral en `4 s` |
 | 7 | Serie temporal latencia por turno (p50 y p95) vs SLO | `timeseries` | `histogram_quantile(0.50, ...)` y `histogram_quantile(0.95, ...)` sobre `shoplab_chat_response_seconds_bucket{outcome="completed"}[5m]` | `s`, línea de umbral en `20 s` |
 | 8 | Serie temporal tasa de error del chat vs SLO | `timeseries` | misma expresión de panel 4 | `percentunit`, línea de umbral en `0.02` |
-| 9 | Serie temporal coste por conversación (`N = 3`) vs SLO | `timeseries` | misma expresión de panel 5 | `currencyUSD`, línea de umbral en `0.005` |
+| 9 | Serie temporal coste por conversación (`N = 3`) vs SLO | `timeseries` | misma expresión de panel 5 | `currencyUSD`, `decimals: 4`, línea de umbral en `0.005` |
 | 10 | Diagnóstico: tasa de turnos por tipo (`kind`) | `timeseries` | `sum by (kind) (rate(shoplab_chat_turns_total[5m])) * 60` | `turnos/min` (`with_context`, `no_context`, `small_talk`) |
 | 11 | Diagnóstico: errores 5xx del gateway en ruta `chat` | `timeseries` | `sum by (status) (rate(spring_cloud_gateway_requests_seconds_count{routeId="chat",status=~"5.."}[5m]))` | `reqps` (complementa `ServiceDown` y detecta fallos antes de `chat-service`) |
 
@@ -120,14 +122,15 @@ Cada corrida en `load-tests/results/runs/<YYYYMMDD-HHMMSS>-<profile>/summary.jso
     "embedModel": "bge-m3",
     "persistenceMode": "jdbc | r2dbc | unknown",
     "chatServiceImage": "ghcr.io/leandroamariles/chat-service:v0.6.0",
-    "k6Image": "grafana/k6:0.57.0"
+    "k6Image": "grafana/k6:1.1.0"
   },
   "loadConfig": {
     "maxVus": 2,
     "duration": "5m",
     "turnsPerConversation": 3,
     "stateless": true,
-    "cleanupApplied": false
+    "cleanupApplied": false,
+    "promScrapeWaitSeconds": 65
   },
   "metrics": {
     "turnsTotal": 48,
@@ -141,6 +144,11 @@ Cada corrida en `load-tests/results/runs/<YYYYMMDD-HHMMSS>-<profile>/summary.jso
     "budgetExceededErrors": 0,
     "cost": {
       "source": "prometheus:litellm_spend_metric_total{api_key_alias=~\"chat-.*\"}",
+      "valid": true,
+      "warning": null,
+      "initialSeriesAbsent": false,
+      "includesConcurrentChatTraffic": true,
+      "scrapeWaitSeconds": 65,
       "spendBeforeUsd": 0.0,
       "spendAfterUsd": 0.0,
       "runTotalUsd": 0.0,

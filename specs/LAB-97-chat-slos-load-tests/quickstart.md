@@ -51,12 +51,12 @@ curl -fsS http://localhost:9090/api/v1/rules \
 ## 4. Ejecutar pruebas de carga k6 y verificar resultados por ejecución
 
 ```bash
-# 4.1 Humo rápido (< 2 min, stateless: 0 filas escritas en chat.conversation_turn)
+# 4.1 Humo rápido (stateless: 0 filas escritas en chat.conversation_turn; incluye espera de scrape de Prometheus)
 make load-test LOAD_PROFILE=smoke
 
 # Comprobar la carpeta generada de esta ejecución
 ls -la load-tests/results/runs/ | tail -n 5
-# Debe contener summary.json, k6-raw-summary.json y report.md
+# Debe contener summary.json, k6-raw-summary.json y report.md (con cost.valid=true y runTotalUsd > 0)
 
 # 4.2 Línea base sostenida (stateless, 2 VUs x 5 min)
 make load-test LOAD_PROFILE=baseline
@@ -64,29 +64,71 @@ make load-test LOAD_PROFILE=baseline
 # 4.3 Rampa escalonada para medir capacidad y punto de saturación (A comprobar en tu hardware)
 make load-test LOAD_PROFILE=ramp MAX_VUS=6
 
-# 4.4 Escenario multi-turno (N = 3 turnos/conversación) con limpieza automática de conversation_turn
+# 4.4 Escenario multi-turno (N = 3 turnos/conversación) con pre-generación de UUIDs y limpieza automática vía trap
 BEFORE=$(docker compose -f infra/docker-compose.yml exec -T postgres psql -U chat -d chat -tAc "SELECT count(*) FROM chat.conversation_turn;")
 make load-test LOAD_PROFILE=multi-turn LOAD_CLEANUP=1
 AFTER=$(docker compose -f infra/docker-compose.yml exec -T postgres psql -U chat -d chat -tAc "SELECT count(*) FROM chat.conversation_turn;")
 echo "Filas antes=$BEFORE, despues=$AFTER (deben coincidir)"
 ```
 
-## 5. Verificar el disparo controlado de una alerta SLO en `dev`
+> **Nota sobre `LOAD_TARGET=compose` y Linux nativo**: `make up-all` no levanta Prometheus (añadir `--profile observability` si se desea coste) y en compose no existen alertas `PrometheusRule`. En Linux nativo contra `cluster`, `kubectl port-forward` escucha en `127.0.0.1` y un contenedor con `host-gateway` no lo alcanza: usar `K6_RUNNER=local` o `--network host`.
 
-Dos formas reproducibles sin modificar datos reales:
+## 5. Verificar el disparo reproducible de alerta SLO en `dev` (sin interferir con Argo CD `selfHeal`)
 
-1. **Disparo por latencia o errores bajo saturación**: ejecutar `make load-test LOAD_PROFILE=ramp` superando la capacidad local de Ollama (o pausando temporalmente `litellm` / enviando un modelo inexistente durante la prueba controlada de tasa de error) y observar en `http://localhost:9090/alerts`, `http://localhost:9093` (Alertmanager) y `http://localhost:3000/alerting/list` (Grafana Alerting) cómo la alerta correspondiente pasa a `pending` y luego `firing`, y vuelve a `inactive` al restaurar el entorno.
-2. **Comprobación de coste exacto por conversación en logs de LiteLLM** (para contrastar con `summary.json` en una corrida `multi-turn` con `LOAD_CLEANUP=0` temporal):
-   ```bash
-   CONV_ID="$(head -n 1 load-tests/results/runs/<run-id>/conversation-ids.txt)"
-   kubectl -n shoplab-dev logs deploy/litellm \
-     | jq -s --arg c "$CONV_ID" '
-         map(select(.event=="llm_request" and .conversation_id==$c))
-         | { turns: length,
-             prompt_tokens: (map(.prompt_tokens // 0) | add),
-             completion_tokens: (map(.completion_tokens // 0) | add),
-             cost_usd: (map(.cost_usd // 0) | add) }'
-   ```
+Las Application de `dev` tienen `selfHeal: true`, por lo que detener `litellm` o editar `PrometheusRule/chat-slos` se revertiría automáticamente. La verificación en vivo aplica una **`PrometheusRule` temporal independiente** (`chat-slos-smoke-test`, no gestionada por Argo CD, que Prometheus recoge automáticamente porque `ruleSelectorNilUsesHelmValues: false`), reutilizando exactamente la consulta PromQL de `ChatTurnLatencySLOBreach` con umbral bajo (`> 0.01`) y `for: 1m`:
+
+```bash
+# 5.1 Aplicar regla temporal no gestionada por Argo CD
+kubectl -n monitoring apply -f - <<'EOF'
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: chat-slos-smoke-test
+spec:
+  groups:
+    - name: chat-slos-smoke-test
+      rules:
+        - alert: ChatLatencySLOSmokeTest
+          expr: |
+            histogram_quantile(
+              0.95,
+              sum by (le) (rate(shoplab_chat_response_seconds_bucket{namespace="shoplab-dev", outcome="completed"}[5m]))
+            ) > 0.01
+            and
+            sum(increase(shoplab_chat_response_seconds_count{namespace="shoplab-dev", outcome="completed"}[5m])) >= 5
+          for: 1m
+          labels:
+            severity: warning
+            slo: turn_latency_p95
+            service: chat-service
+          annotations:
+            summary: Prueba controlada de disparo de alerta SLO del chat
+            description: Regla temporal de validación LAB-97; eliminar al terminar.
+EOF
+
+# 5.2 Generar tráfico sano (>= 5 turnos) sin disparar abortOnFail
+make load-test LOAD_PROFILE=baseline BASELINE_DURATION=2m
+
+# 5.3 Confirmar transición a firing en Prometheus, Alertmanager y Grafana Alerting (http://localhost:3000/alerting/list)
+curl -fsS http://localhost:9090/api/v1/alerts | python3 -c "import json,sys; print([a for a in json.load(sys.stdin)['data']['alerts'] if a['labels'].get('alertname')=='ChatLatencySLOSmokeTest'])"
+curl -fsS http://localhost:9093/api/v2/alerts | python3 -c "import json,sys; print([a['labels']['alertname'] for a in json.load(sys.stdin)])"
+
+# 5.4 Retirar siempre la regla temporal al terminar y comprobar que las 4 reglas reales siguen inactivas
+kubectl -n monitoring delete prometheusrule chat-slos-smoke-test
+```
+
+Comprobación opcional de coste por `conversation_id` en logs de LiteLLM (contrastando con `summary.json` en una corrida `multi-turn`, usando uno de los UUIDs pre-generados de `conversation-ids.txt`):
+
+```bash
+CONV_ID="$(head -n 1 load-tests/results/runs/<run-id>/conversation-ids.txt)"
+kubectl -n shoplab-dev logs deploy/litellm \
+  | jq -s --arg c "$CONV_ID" '
+      map(select(.event=="llm_request" and .conversation_id==$c))
+      | { turns: length,
+          prompt_tokens: (map(.prompt_tokens // 0) | add),
+          completion_tokens: (map(.completion_tokens // 0) | add),
+          cost_usd: (map(.cost_usd // 0) | add) }'
+```
 
 ## 6. Archivar corrida de referencia y cerrar `docs/capacidad-chat.md`
 
