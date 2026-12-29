@@ -48,3 +48,9 @@ sí (ADR-0003), así que mezclarlos produciría resultados sin sentido y sin err
   importa; si crece se activará el escaneo iterativo de pgvector (`hnsw.iterative_scan`) o un índice parcial por modelo.
 - **Al extraer `retrieval` (F5)** el cerrojo en memoria se sustituirá por uno en base de datos
   (`SELECT ... FOR UPDATE SKIP LOCKED`).
+
+## Nota (2026-12-29, LAB-139)
+
+`EmbeddingPort` en `retrieval-service` llama al mismo endpoint OpenAI-compatible del gateway de modelos con un
+`WebClient` reactivo, en lugar del `EmbeddingModel` síncrono de Spring AI. No cambian el modelo, la dimensión ni las
+variables `SPRING_AI_OPENAI_*`.
