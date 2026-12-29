@@ -20,13 +20,22 @@ Fecha: 2026-12-29. Pull requests: [shoplab-infra#75](https://github.com/leandroA
 
 ## `./mvnw -B -ntp verify` (Windows, con Docker)
 
-- 1468 pruebas, 0 fallos. Cobertura de líneas 95,4 % (ramas 88,2 %; persistencia 97,2 % de líneas).
+- 1468 pruebas en local y 1469 en el CI de Linux (`pipeline / verify` de chat-service#40), 0 fallos. Cobertura de líneas 95,4 % (ramas 88,2 %; persistencia 97,2 % de líneas).
 - Checkstyle 0 violaciones, PMD en verde, Trivy (`fs`, HIGH/CRITICAL) 0 hallazgos.
 - Sin cambios en `src/test/resources` (contratos y `golden-stream.txt`) ni en `ChatContractBase`. En
   `ChatStreamContractTests` solo cambia la forma de arrancar la base.
 - Con `core.autocrlf=true` el `golden-stream.txt` se descarga con CRLF y esa prueba falla en local; se ejecutó con la
   copia de trabajo en LF, sin cambiar el archivo del repositorio.
-- Surefire avisa de que mata la JVM de pruebas 30 s después de `System.exit`; el resultado no cambia.
+- Surefire avisa de que mata la JVM de pruebas 30 s después de `System.exit`, en local y en CI; el resultado no cambia.
+  Queda sin investigar qué hilo sigue vivo.
+- La protección de Surefire (`POSTGRES_URL` y `R2DBC_URL` a un puerto cerrado) solo actúa con Maven: al lanzar una prueba
+  desde el ejecutor JUnit del IDE no se aplica, y depende de que cada prueba se conecte a `TestDatabase`.
+
+## Límites conocidos (revisión cruzada, sin bloqueantes)
+
+- El pool agotado (`max-acquire-time`) no tiene una prueba propia. La revisión comprobó en el bytecode de `r2dbc-pool`
+  1.0.2 que sale como `R2dbcTimeoutException`, que los dos adaptadores traducen a `SLHD_CHAT_00006`.
+- T016 pedía además un respaldo por el nombre de la restricción al promover; no se añadió (ver D-5 arriba).
 
 ## `dependency:tree`
 
@@ -36,11 +45,21 @@ Fecha: 2026-12-29. Pull requests: [shoplab-infra#75](https://github.com/leandroA
 ## `dev` (`shoplab-infra`)
 
 `kubectl kustomize apps/chat-service/overlays/dev` añade `SHOPLAB_PERSISTENCE_MODE: jdbc`; lo único más que cambia es
-el hash del `ConfigMap`. CI del PR en verde.
+el hash del `ConfigMap`. CI del PR en verde; sus trabajos `static`, `kustomize` y `plan` se omiten en cambios de `apps/`,
+así que el renderizado solo se comprobó en local.
+
+## Estado de los PR (2026-12-29)
+
+shoplab-infra#75 y shoplab-chat-service#40 están fusionados. La release `v0.7.0` (shoplab-chat-service#41) aún no está
+publicada.
 
 ## Pendiente (Fase 8, tras la release `v0.7.0` del chat)
 
 - `make up` (clúster, chat en `jdbc`) y `make up-all` (compose, chat en `r2dbc`) con los pasos de
   [quickstart.md](quickstart.md): **no ejecutados**.
-- La comprobación `compose-images` de este PR fallará hasta que la release exista y actualice `dev` a `v0.7.0`.
+- `compose-images` falla en este PR por dos motivos: `chat-service` (`v0.7.0` en compose, `v0.6.0` en `dev`), hasta que
+  se publique la release y actualice `dev`; y `eval-service` (`v0.1.1` en compose, `v0.2.0` en `dev`), que no es de esta
+  historia y se corrige con [#268](https://github.com/leandroAmariles/shoplab-helpdesk/pull/268).
+- Al desplegar en `dev`, comprobar la readiness del chat: incluye `r2dbc` también en modo `jdbc`, y la conexión reactiva
+  desde el clúster no se ha probado.
 - `requests.http`: no se genera, ningún endpoint cambió.
