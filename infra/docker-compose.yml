@@ -216,7 +216,7 @@ services:
   # Base de conocimiento en su propio servicio (LAB-129): el gateway le envia /api/documents y /api/knowledge, y el
   # chat-service la consulta aqui. El 8082 del host es solo para depurar.
   retrieval-service:
-    image: ${RETRIEVAL_IMAGE:-ghcr.io/leandroamariles/retrieval-service:v0.6.0}
+    image: ${RETRIEVAL_IMAGE:-ghcr.io/leandroamariles/retrieval-service:v0.7.0}
     environment:
       POSTGRES_URL: jdbc:postgresql://postgres:5432/retrieval
       # Escritura y arriendo por R2DBC (LAB-138). La v0.5.1 ignoraba R2DBC_URL: la imagen y estas variables van juntas.
