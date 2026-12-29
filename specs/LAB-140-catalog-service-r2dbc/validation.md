@@ -8,7 +8,7 @@
 
 ## `shoplab-catalog-service`
 
-- `./mvnw -B -ntp verify`: 146 pruebas, 0 fallos (local en Windows y CI en Linux); cobertura de líneas 97,3 %; 0
+- `./mvnw -B -ntp verify`: 147 pruebas, 0 fallos (local en Windows y CI en Linux); cobertura de líneas 97,3 %; 0
   violaciones de Checkstyle y PMD.
 - Puertos: la misma batería pasa en `jdbc` y en `r2dbc`. API y MCP pasan en los dos modos sin cambiar aserciones; contratos
   y migraciones sin cambios.
@@ -28,8 +28,9 @@
 ### Lo que apareció al implementar
 
 - BlockHound detiene la primera carga del contexto de OpenTelemetry si ocurre en un hilo del driver y la clase queda rota
-  para toda la JVM. El listener de pruebas registra el envoltorio de Spring Boot (el que pone `traceId` en los logs) y carga
-  el contexto antes de vigilar. No se añadió ningún permiso: sigue solo `NativePRNG`.
+  para toda la JVM. El listener de pruebas solo precarga ese contexto al empezar la primera clase; el envoltorio que pone
+  `traceId` en los logs lo registra antes el propio listener de Spring Boot. No se añadió ningún permiso: sigue solo
+  `NativePRNG`.
 - Qodana no resuelve las dependencias (no tiene credenciales de GitHub Packages) y marcaba los `{@link Mono}` de
   `BlockingCalls`; se cambiaron a `{@code}` sin tocar `qodana.yaml`.
 
