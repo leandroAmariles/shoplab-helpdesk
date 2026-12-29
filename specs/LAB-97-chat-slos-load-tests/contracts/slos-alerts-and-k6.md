@@ -198,7 +198,7 @@ Función pura `parseSseResponse(body)`:
 | `smoke` | Verificar contrato SSE, conectividad y métricas en < 2 min | `1 VU`, `5` iteraciones (o `1m`) | Omitido (`stateless`) | `1s` |
 | `baseline` | Medir comportamiento sostenido dentro de SLO | `2 VUs` constantes durante `5m` (`BASELINE_VUS`, `BASELINE_DURATION`) | Omitido (`stateless`) | `2s–4s` |
 | `ramp` | Localizar el techo de concurrencia y punto de saturación en el hardware local (**A comprobar**) | Escalonado `1 → 2 → 4 → 6 VUs` (`2m` por escalón; tope configurable `MAX_VUS=6`) | Omitido (`stateless`) | `2s` |
-| `multi-turn` | Ejercitar memoria conversacional y medir coste exacto por conversación de `N = 3` turnos | `2 VUs` constantes durante `5m`, cada iteración ejecuta una conversación completa de `3` turnos usando el UUID pre-generado en índice `exec.scenario.iterationInTest` del `SharedArray` leído de `/run/conversation-ids.txt` | Enviado (UUID v4 pre-generado por `run-chat-load.sh`) | `2s` entre turnos, `3s` entre conversaciones |
+| `multi-turn` | Ejercitar memoria conversacional y medir el coste de referencia por conversación de `N = 3` turnos | `2 VUs` constantes durante `5m`, cada iteración ejecuta una conversación completa de `3` turnos usando el UUID pre-generado en índice `exec.scenario.iterationInTest` del `SharedArray` leído de `CONVERSATION_IDS_FILE` (`/run/conversation-ids.txt` en Docker; la ruta de la carpeta de la corrida con `K6_RUNNER=local`) | Enviado (UUID v4 pre-generado por `run-chat-load.sh`) | `2s` entre turnos, `3s` entre conversaciones |
 
 ### 3.4 Disyuntores de seguridad (`thresholds` con `abortOnFail`) y evaluación de SLOs
 
@@ -218,7 +218,7 @@ make load-test
 make load-test LOAD_PROFILE=smoke
 make load-test LOAD_PROFILE=ramp MAX_VUS=6
 make load-test LOAD_PROFILE=multi-turn LOAD_CLEANUP=1
-make load-test LOAD_TARGET=compose LOAD_PROFILE=smoke   # requiere --profile observability para coste en Prometheus
+make load-test LOAD_TARGET=compose LOAD_PROFILE=smoke   # coste solo si COMPOSE_PROFILES=observability make up-all
 ```
 
 Variables configurables en `Makefile`:
@@ -226,11 +226,11 @@ Variables configurables en `Makefile`:
 - `LOAD_PROFILE ?= baseline` (`smoke`, `baseline`, `ramp`, `multi-turn`)
 - `LOAD_TARGET ?= cluster` (`cluster` → `http://shoplab.localtest.me:8080`, `compose` → `http://localhost:8080` en host y `http://host.docker.internal:8080` dentro de Docker)
 - `CHAT_BASE_URL` (sobrescribe la URL derivada de `LOAD_TARGET`; validada contra la lista permitida local `localhost`, `127.0.0.1`, `shoplab.localtest.me`, `host.docker.internal`)
-- `ALLOW_REMOTE_TARGET ?= 0` (opt-in explícito para salir de la lista permitida local; si vale `1`, desactiva automáticamente `LOAD_CLEANUP=0` con aviso)
+- `ALLOW_REMOTE_TARGET ?= 0` (opt-in explícito para salir de la lista permitida local; si vale `1`, fuerza `LOAD_CLEANUP=0` con aviso)
 - `PROMETHEUS_URL ?= http://localhost:9090`
 - `PROM_SCRAPE_WAIT_SECONDS` (por defecto `65` en `cluster` —`2 × 30 s + 5 s`— y `35` en `compose` —`2 × 15 s + 5 s`—)
 - `K6_IMAGE ?= grafana/k6:1.1.0` (versión fija línea 1.x; prohibido `:latest`)
-- `K6_RUNNER ?= auto` (`docker`, `local` o `auto`: usa `docker` con `K6_IMAGE` si no hay `k6` nativo o para reproducibilidad)
+- `K6_RUNNER ?= auto` (`docker`, `local` o `auto`: `docker` con `K6_IMAGE` si Docker responde; si no, el `k6` del PATH)
 - `LOAD_CLEANUP ?= 1` (ejecuta `cleanup-load-turns.sh` vía `trap` tras `multi-turn`)
 - `K6_MAX_CONVERSATIONS ?= 500` (tamaño del pool de UUIDs v4 pre-generados por `run-chat-load.sh` en `multi-turn`)
 
@@ -241,7 +241,7 @@ Secuencia obligatoria de `run-chat-load.sh`:
    - Crea `load-tests/results/runs/<YYYYMMDD-HHMMSS>-<profile>/`.
    - En `multi-turn`, pre-genera `K6_MAX_CONVERSATIONS` UUIDs v4 canónicos en minúsculas en `<run-dir>/conversation-ids.txt` **antes** de lanzar k6 y registra `trap cleanup_on_exit EXIT INT TERM` para ejecutar `cleanup-load-turns.sh <run-dir>/conversation-ids.txt` si `LOAD_CLEANUP=1`, garantizando limpieza incluso ante `abortOnFail`, fallo o `Ctrl-C`.
 2. **Pre-flight y calentamiento**:
-   - Verifica `GET <PROMETHEUS_URL>/-/healthy` y que en `cluster` los targets `up{job=~"gateway|chat-service|litellm"}` respondan `1` (el Ingress de `dev` enruta `/actuator/health` al frontend, no al gateway, por lo que no se usa `/actuator/health` en `cluster`; en `compose` sí comprueba `GET http://localhost:8080/actuator/health` y recuerda que `make up-all` requiere `--profile observability` para tener Prometheus).
+   - Verifica `GET <PROMETHEUS_URL>/-/healthy` (obligatorio en `cluster`; en `compose`, sin Prometheus se avisa y el coste queda `valid=false`) y que en `cluster` los targets `up{job=~"gateway|chat-service|litellm"}` respondan `1` (el Ingress de `dev` enruta `/actuator/health` al frontend, no al gateway, por lo que no se usa `/actuator/health` en `cluster`; en `compose` sí comprueba `GET http://localhost:8080/actuator/health` y recuerda que Prometheus requiere `COMPOSE_PROFILES=observability make up-all`).
    - Ejecuta 1 petición de calentamiento a `POST <CHAT_BASE_URL>/api/chat` con una pregunta de política de `prompts.json` y **falla con mensaje claro** si no recibe `event: sources`, `event: token` y `event: done` (evita medir contra una base sin `make seed` o con Ollama caído).
    - **Espera `PROM_SCRAPE_WAIT_SECONDS`** (`65 s` en `cluster`, `35 s` en `compose`) para que el turno de calentamiento quede recogido por Prometheus antes del snapshot inicial.
 3. **Snapshot inicial de Prometheus**:
@@ -250,13 +250,13 @@ Secuencia obligatoria de `run-chat-load.sh`:
    - En modo Docker:
      - Contra `cluster` (Windows/macOS con Docker Desktop): añade `--add-host=shoplab.localtest.me:host-gateway` y `--add-host=host.docker.internal:host-gateway`. En Linux nativo (donde `kubectl port-forward` escucha en `127.0.0.1`), usar `--network host` o `K6_RUNNER=local`.
      - Contra `compose`: traduce `http://localhost:8080` a `http://host.docker.internal:8080` dentro del contenedor (`--add-host=host.docker.internal:host-gateway`).
-   - Monta `load-tests/k6` en solo lectura, `<run-dir>/conversation-ids.txt` en `/run/conversation-ids.txt:ro` (en `multi-turn`) y `<run-dir>` en `/results` para escribir `k6-raw-summary.json` vía `handleSummary`.
+   - Monta `load-tests/k6` en solo lectura, `<run-dir>/conversation-ids.txt` en `/run/conversation-ids.txt:ro` (en `multi-turn`) y `<run-dir>` en `/results` para escribir `k6-raw-summary.json` vía `handleSummary` (`RESULTS_DIR` y `CONVERSATION_IDS_FILE` son variables, para que `K6_RUNNER=local` use rutas del host).
    - Ejecuta k6 capturando `k6_exit=0; docker run ... || k6_exit=$?` para que un aborto de disyuntor (`exit 99`) o señal no salte los pasos 5–6.
 5. **Espera de scrape final, snapshot final y generación de informes**:
    - **Espera `PROM_SCRAPE_WAIT_SECONDS`** tras finalizar k6 para asegurar que todos los turnos finales fueron recogidos por Prometheus.
    - Toma `snapshot_after`. Si `spend_after < spend_before`, marca `cost.valid = false`, `cost.warning = "counter_reset_detected"`, `runTotalUsd = null` y `sloEvaluation.cost_per_conversation.pass = null`.
    - Genera `summary.json` (`data-model.md` §5) y `report.md` (incluyendo aviso explícito de que el delta de Prometheus abarca cualquier otro tráfico simultáneo de `chat-*`, y propagando estado `aborted: true` si `k6_exit == 99`).
-6. **Cierre y limpieza garantizada**: el `trap` ejecuta `cleanup-load-turns.sh <run-dir>/conversation-ids.txt`, que valida cada UUID (`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`) y ejecuta `DELETE FROM chat.conversation_turn WHERE conversation_id = ANY(...::uuid[])` contra la base `chat` en PostgreSQL local (`localhost:5432`; `chat.feedback` se borra en cascada por `ON DELETE CASCADE`, `V3__answer_feedback.sql`), sin tocar ninguna otra conversación.
+6. **Cierre y limpieza garantizada**: el `trap` ejecuta `cleanup-load-turns.sh <run-dir>/conversation-ids.txt`, que valida cada UUID (`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`) y ejecuta `DELETE FROM chat.conversation_turn WHERE conversation_id = ANY(...::uuid[])` contra la base `chat` del PostgreSQL local (`docker compose -f infra/docker-compose.yml exec -T postgres psql -U chat -d chat`; los UUID se generan con `python3 -c "import uuid"`; `chat.feedback` se borra en cascada por `ON DELETE CASCADE`, `V3__answer_feedback.sql`), sin tocar ninguna otra conversación.
 
 ---
 

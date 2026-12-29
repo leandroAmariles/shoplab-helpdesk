@@ -27,3 +27,6 @@ configMapGenerator:
   - name: shoplab-dashboard-llm-cost
     files:
       - dashboards/llm-cost.json
+  - name: shoplab-dashboard-chat-slos
+    files:
+      - dashboards/chat-slos.json

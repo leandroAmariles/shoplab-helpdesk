@@ -71,9 +71,12 @@ AFTER=$(docker compose -f infra/docker-compose.yml exec -T postgres psql -U chat
 echo "Filas antes=$BEFORE, despues=$AFTER (deben coincidir)"
 ```
 
-> **Nota sobre `LOAD_TARGET=compose` y Linux nativo**: `make up-all` no levanta Prometheus (añadir `--profile observability` si se desea coste) y en compose no existen alertas `PrometheusRule`. En Linux nativo contra `cluster`, `kubectl port-forward` escucha en `127.0.0.1` y un contenedor con `host-gateway` no lo alcanza: usar `K6_RUNNER=local` o `--network host`.
+> **Nota sobre `LOAD_TARGET=compose` y Linux nativo**: `make up-all` no levanta Prometheus (para medir coste: `COMPOSE_PROFILES=observability make up-all`) y en compose no existen alertas `PrometheusRule`. En Linux nativo contra `cluster`, `kubectl port-forward` escucha en `127.0.0.1` y un contenedor con `host-gateway` no lo alcanza: usar `K6_RUNNER=local` o `--network host`.
 
 ## 5. Verificar el disparo reproducible de alerta SLO en `dev` (sin interferir con Argo CD `selfHeal`)
+
+`make load-test` bloquea la terminal: para ver `pending` hay que consultar desde una segunda. En hardware lento alguna regla
+real puede estar `pending` o `firing` tras el `baseline`; eso es un dato de calibración, no un fallo de la prueba.
 
 Las Application de `dev` tienen `selfHeal: true`, por lo que detener `litellm` o editar `PrometheusRule/chat-slos` se revertiría automáticamente. La verificación en vivo aplica una **`PrometheusRule` temporal independiente** (`chat-slos-smoke-test`, no gestionada por Argo CD, que Prometheus recoge automáticamente porque `ruleSelectorNilUsesHelmValues: false`), reutilizando exactamente la consulta PromQL de `ChatTurnLatencySLOBreach` con umbral bajo (`> 0.01`) y `for: 1m`:
 
@@ -115,6 +118,8 @@ curl -fsS http://localhost:9093/api/v2/alerts | python3 -c "import json,sys; pri
 
 # 5.4 Retirar siempre la regla temporal al terminar y comprobar que las 4 reglas reales siguen inactivas
 kubectl -n monitoring delete prometheusrule chat-slos-smoke-test
+curl -fsS http://localhost:9090/api/v1/rules \
+  | python3 -c "import json,sys; print([(r['name'], r['state']) for g in json.load(sys.stdin)['data']['groups'] if g['name']=='chat-slos' for r in g['rules']])"
 ```
 
 Comprobación opcional de coste por `conversation_id` en logs de LiteLLM (contrastando con `summary.json` en una corrida `multi-turn`, usando uno de los UUIDs pre-generados de `conversation-ids.txt`):
