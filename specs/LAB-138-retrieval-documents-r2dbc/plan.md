@@ -15,10 +15,10 @@ de búsqueda vectorial (`KnowledgeVectorSearchPort`, `ProductVectorSearchPort`) 
 `..infrastructure.out.persistence` protegidos por `ReactivePersistenceArchitectureRules` (LAB-135), por una regla
 ArchUnit propia que impide depender de `..persistence.jdbc..` y por BlockHound sin permisos JDBC. `DatabaseConfig` lleva
 su propio `@EnableConfigurationProperties(DataSourceProperties.class)` e inyecta `ObjectProvider<JdbcConnectionDetails>`
-para arrancar en producción con `ConnectionFactory` presente. La escritura de vectores usa lotes `Statement.add()`/`bind`
-con `Vector.of(float[])` (`FORMAT_BINARY`) y `bindNull` en nulos, respetando los límites actuales (`<= 500` conocimiento,
+para arrancar en producción con `ConnectionFactory` presente. La escritura de vectores usa una sentencia `UPDATE ... FROM unnest`
+por sublote con `Vector[]` (`FORMAT_BINARY`) y `bindNull` en nulos de los chunks de texto, respetando los límites actuales (`<= 500` conocimiento,
 `<= 200` catálogo) y midiendo `saveEmbeddings` completo frente a JDBC (CI `<= 1,25×`, evidencia local estricta `<=` con
-`>= 7` iteraciones y plan B escalado al coordinador); `R2dbcIndexingLockAdapter` usa el reloj de PostgreSQL y libera en
+`>= 7` iteraciones; plan B `unnest` adoptado por decisión del usuario del 29-12-2026); `R2dbcIndexingLockAdapter` usa el reloj de PostgreSQL y libera en
 parada ordenada mediante `SmartLifecycle` sin `.block()`; `SyncCatalogUseCase` usa `Flux.expand` sobre `SyncProgress`
 con renovación por lote de 64 embeddings; y `retrieval-service` adopta el stack R2DBC estándar de la plantilla (`r2dbc-proxy`
 + `spring-boot-starter-opentelemetry` con OTLP apagado, LAB-134 SC-003), necesario además para desenvolver proxy y pool
@@ -78,7 +78,7 @@ endpoints HTTP nuevos o modificados.
 | III. Identificadores en inglés y errores tipados | PASS: todos los identificadores Java en inglés; errores de BD traducidos a `TechnicalException(DATABASE_UNAVAILABLE)` y dimensión inválida a `EMBEDDING_DIMENSION_MISMATCH`, sin `ResponseEntity` en adaptadores |
 | IV. Pruebas primero y cobertura (NON-NEGOTIABLE) | PASS: base `@ServiceConnection` de LAB-135, arranque sin `@ServiceConnection`, `StepVerifier` + rollback + concurrencia con barrera + contrapresión + comparación 500 chunks + spans/correlación + BlockHound + ArchUnit; cobertura JaCoCo `>= 80 %` |
 | V. Evaluación RAG | N/A: no cambian búsqueda, prompts, chunking ni embeddings (la paridad de búsqueda corresponde a LAB-139) |
-| VI. Observabilidad y secretos | PASS: `r2dbc-proxy` + `spring-boot-starter-opentelemetry` (OTLP apagado por defecto), verificación de `r2dbc.query`, cabecera `traceparent` única hacia `catalog-service` y `requestId` en MDC, salud `readiness` con `r2dbc`, sin loguear texto de chunks ni secretos en código |
+| VI. Observabilidad y secretos | PASS: `r2dbc-proxy` + `spring-boot-starter-opentelemetry` (OTLP apagado por defecto), verificación del span `query` de `r2dbc-proxy`, cabecera `traceparent` única hacia `catalog-service` y `requestId` en MDC, salud `readiness` con `r2dbc`, sin loguear texto de chunks ni secretos en código |
 | VII. Simplicidad y decisiones documentadas | PASS: sigue ADR-0017, ADR-0033 y ADR-0041 (reconociendo la desviación temporal en `SpringAiEmbeddingAdapter` hasta LAB-139); sin ORM ni cambios de esquema |
 | Arranque local (`make up-all` / `make up`) | PASS: añadir `R2DBC_URL` junto al bump de `RETRIEVAL_IMAGE` en `infra/docker-compose.yml` mantiene `make up-all` funcionando con Ollama y `bge-m3` en `r2dbc`, mientras `make up` (clúster) permanece en `jdbc` hasta LAB-142 |
 
@@ -177,7 +177,7 @@ shoplab-retrieval-service/
         ├── BatchVectorWriteComparisonIntegrationTests.java                                # nuevo (saveEmbeddings completo 500 chunks 1024-dim: R2DBC vs new JdbcEmbeddingStoreAdapter; CI <= 1,25x)
         ├── FlywayBeforePoolIntegrationTests.java                                          # nuevo (base vacía sin extensión vector -> ModuleSchemaMigrator -> Vector R2DBC)
         ├── PersistenceModeRollbackIntegrationTests.java                                   # nuevo (mode=jdbc + arranque de producción sin @ServiceConnection + readiness r2dbc)
-        ├── R2dbcObservabilityAndCorrelationIntegrationTests.java                          # nuevo (span r2dbc.query con InMemorySpanExporter + traceparent única hacia catalog-service + requestId en MDC)
+        ├── R2dbcObservabilityAndCorrelationIntegrationTests.java                          # nuevo (span `query` con InMemorySpanExporter + traceparent única hacia catalog-service + requestId en MDC)
         └── jdbc/                                                                          # pruebas JDBC movidas y ajustadas (lista explícita en T006)
 
 shoplab-helpdesk/
@@ -217,7 +217,7 @@ contratos HTTP, eventos, `shoplab-contracts` ni `frontend/`.
 | Conexión del pool R2DBC abierta antes de `CREATE EXTENSION vector` (`Cannot encode parameter`) | `ModuleSchemaMigrator` corre como `initMethod` en creación de contexto + `@DependsOn("moduleSchemaMigrator")` en adaptadores + `FlywayBeforePoolIntegrationTests` |
 | `bind(i, null)` lanza `IllegalArgumentException` en documentos sin tema o chunks sin sección | Enlazar `topic`, `type` y `section` con `bindNull(i, String.class)` en `R2dbcKnowledgeBaseAdapter` y cubrir ambos casos en `R2dbcKnowledgeBaseAdapterIntegrationTests` |
 | Un `Flux` abierto en `findDocuments`/`listDocuments` retiene conexiones del pool durante llamadas lentas | Materializar cabeceras/resúmenes con `collectList()` antes de `concatMap`/emisión y comprobar `r2dbc.pool.acquired == 0` con consumidor pausado |
-| Lote de 500 chunks en R2DBC no iguala ni mejora a JDBC | Usar `Vector.of(float[])` (`FORMAT_BINARY`) y `Statement.add()` entre filas (`i > 0`); CI tolerancia `<= 1,25×` (`>= 5` muestras), evidencia local estricta `<=` (`>= 7` iteraciones); **Plan B**: si R2DBC pierde en local, parar y consultar al coordinador (candidato `unnest`) |
+| Lote de 500 chunks en R2DBC no iguala ni mejora a JDBC | `Statement.add()` por fila medía ≈ 1,7× JDBC; se adopta `UPDATE ... FROM unnest($1::uuid[], $2::vector[])` con `Vector[]` (`FORMAT_BINARY`) por sublote y `rowsUpdated == tamaño` (medido ≈ 0,4–0,5×); CI tolerancia `<= 1,25×` (`>= 5` muestras), evidencia local estricta `<=` (`>= 7` iteraciones) |
 | `spring-boot-starter-opentelemetry` duplica cabecera `traceparent` hacia `catalog-service` o altera MDC | Probar en `R2dbcObservabilityAndCorrelationIntegrationTests` una única cabecera `traceparent` con WireMock y `requestId` en el MDC |
 | Presupuesto de conexiones en pruebas (`MAX_CONNECTIONS = 600` con Hikari + R2DBC) | Fijar `spring.r2dbc.pool.max-size=3` en `SharedPostgres.Initializer` y revisar el número de contextos en la verificación |
 | BlockHound falla en CI Linux por SCRAM `/dev/urandom` o Trivy falla por `scram` 3.2 | Incluir el permiso exacto `sun.security.provider.NativePRNG$RandomIO#implNextBytes` (LAB-135, sin ampliarlo) y fijar `scram-client`/`scram-common` a `3.3` (LAB-134) |
