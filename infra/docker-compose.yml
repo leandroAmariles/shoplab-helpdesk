@@ -288,9 +288,11 @@ services:
   # Orquestador conversacional en su propio servicio (LAB-59): SSE chat, citas RAG, memoria, feedback, prompts y trazas.
   # El 8083 del host es solo para depurar.
   chat-service:
-    image: ${CHAT_IMAGE:-ghcr.io/leandroamariles/chat-service:v0.6.0}
+    image: ${CHAT_IMAGE:-ghcr.io/leandroamariles/chat-service:v0.7.0}
     environment:
       POSTGRES_URL: jdbc:postgresql://postgres:5432/chat
+      # Memoria y feedback por R2DBC (LAB-137, el modo por defecto); el URL JDBC sigue para Flyway.
+      R2DBC_URL: r2dbc:postgresql://postgres:5432/chat
       POSTGRES_USER: chat
       POSTGRES_PASSWORD: ${CHAT_DB_PASSWORD:-change-me-local-only}
       SPRING_AI_OPENAI_BASE_URL: http://litellm:4000/v1
